@@ -2,10 +2,11 @@
 # 本地自检：在没有 macOS / Xcode 的机器上，把「能在本地验证的部分」全部验证掉，
 # 避免把明显的问题推上去占用 macOS runner（排队 15 分钟还会被取消）。
 #
-# 覆盖三件事：
+# 覆盖四件事：
 #   1. 所有 workflow 的 `run:` 脚本语法（bash -n）
 #   2. CI 里那几个易错步骤的真实控制流（用假的 xcodebuild / xcrun / sudo 跑一遍）
 #   3. Swift 核心模型层（Foundation-only 文件）的类型检查
+#   4. 全部 Swift 文件的语法解析（-frontend -parse，不依赖 SwiftUI/UIKit，能抓结构性错误）
 #
 # 用法：scripts/local-check.sh
 # 依赖：bash、python3、pyyaml、swiftc（Linux/macOS 均可；没有 swiftc 时跳过第 3 步）
@@ -19,7 +20,7 @@ ok()   { printf '  ✓ %s\n' "$*"; }
 bad()  { printf '  ✗ %s\n' "$*"; FAILED=1; }
 
 # ---------------------------------------------------------------- 1. 脚本语法
-note "1/3 workflow run 脚本语法检查 (bash -n)"
+note "1/4 workflow run 脚本语法检查 (bash -n)"
 if ! python3 -c 'import yaml' 2>/dev/null; then
   bad "缺少 python3 pyyaml，无法解析 workflow"
 else
@@ -50,7 +51,7 @@ PY
 fi
 
 # ------------------------------------------------- 2. CI 步骤控制流（假 xcode）
-note "2/3 CI 关键步骤控制流（mock xcodebuild / xcrun / sudo）"
+note "2/4 CI 关键步骤控制流（mock xcodebuild / xcrun / sudo）"
 MOCK=$(mktemp -d)
 mkdir -p "$MOCK/bin" "$MOCK/state" "$MOCK/work"
 cat >"$MOCK/bin/sudo" <<'MOCK'
@@ -161,7 +162,7 @@ run_step Pick_destinations MOCK_NO_DEST=1 >"$OUT" 2>&1; RC=$?
   && ok "全部无 destination 时明确失败并打印诊断" || bad "无 destination 场景未按预期失败"
 
 # ------------------------------------------------------------ 3. Swift 类型检查
-note "3/3 Swift 核心层类型检查"
+note "3/4 Swift 核心层类型检查"
 SWIFTC=$(command -v swiftc || true)
 [ -z "$SWIFTC" ] && [ -x /opt/swift/usr/bin/swiftc ] && SWIFTC=/opt/swift/usr/bin/swiftc
 if [ -z "$SWIFTC" ]; then
@@ -181,6 +182,23 @@ else
     printf '%s\n' "$OUT" | grep -E "error:" | head -30
     bad "核心层类型检查失败"
   fi
+fi
+
+# ------------------------------------------------------- 4. Swift 语法解析
+note "4/4 Swift 语法解析（全部源文件）"
+if [ -z "$SWIFTC" ]; then
+  echo "  - 未找到 swiftc，跳过"
+else
+  PARSEFAIL=0
+  PARSEN=0
+  while IFS= read -r f; do
+    PARSEN=$((PARSEN + 1))
+    if ! OUTF=$("$SWIFTC" -frontend -parse "$f" 2>&1); then
+      PARSEFAIL=$((PARSEFAIL + 1))
+      printf '%s\n%s\n' "$f" "$(printf '%s\n' "$OUTF" | grep -E 'error:' | head -5)"
+    fi
+  done < <(find ChatIOS -name '*.swift' -type f | sort)
+  if [ "$PARSEFAIL" -eq 0 ]; then ok "$PARSEN 个 Swift 文件语法解析通过"; else bad "$PARSEFAIL 个文件语法错误"; fi
 fi
 
 rm -rf "$MOCK"

@@ -13,35 +13,23 @@ struct ConversationsView: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            Group {
-                if auth.backend.availabilityNote != nil {
-                    unavailableState
-                } else if model.items.isEmpty && !model.isLoading {
-                    emptyState
-                } else {
-                    list
-                }
-            }
+            rootContent
+        }
+    }
+
+    /// 视图链拆成段：整条链放在一个 body 里会让类型检查超时
+    /// （"unable to type-check this expression in reasonable time"）。
+    private var rootContent: some View {
+        listContent
             .navigationTitle("消息")
             .toolbar { toolbar }
-            .searchable(text: $model.searchText, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索会话")
-            .navigationDestination(for: ChatTarget.self) { target in
-                ChatView(target: target)
-            }
-            .sheet(isPresented: $showCreateGroup) {
-                CreateGroupView { group in
-                    showCreateGroup = false
-                    if let group {
-                        path.append(ChatTarget.group(id: group.groupID, title: group.displayName))
-                    }
-                }
-            }
-            .sheet(isPresented: $showAddFriend) {
-                AddFriendView()
-            }
-            .sheet(isPresented: $showScanner) {
-                ScannerSheet()
-            }
+            .searchable(text: $model.searchText,
+                        placement: .navigationBarDrawer(displayMode: .automatic),
+                        prompt: "搜索会话")
+            .modifier(ConversationsNavigationAndSheets(path: $path,
+                                                       showCreateGroup: $showCreateGroup,
+                                                       showAddFriend: $showAddFriend,
+                                                       showScanner: $showScanner))
             .task {
                 model.bind(env)
                 await model.load()
@@ -52,6 +40,17 @@ struct ConversationsView: View {
             }
             .onChange(of: events.sessionRevision) { _ in
                 Task { await model.load() }
+            }
+    }
+
+    private var listContent: some View {
+        Group {
+            if auth.backend.availabilityNote != nil {
+                unavailableState
+            } else if model.items.isEmpty && !model.isLoading {
+                emptyState
+            } else {
+                list
             }
         }
     }
@@ -190,5 +189,35 @@ struct ConversationRow: View {
             }
         }
         .padding(.vertical, 4)
+    }
+}
+
+/// 把 navigationDestination 与三个 sheet 收进一个 ViewModifier，
+/// 避免 ConversationsView.body 的修饰符链过长导致类型检查超时。
+private struct ConversationsNavigationAndSheets: ViewModifier {
+    @Binding var path: NavigationPath
+    @Binding var showCreateGroup: Bool
+    @Binding var showAddFriend: Bool
+    @Binding var showScanner: Bool
+
+    func body(content: Content) -> some View {
+        content
+            .navigationDestination(for: ChatTarget.self) { target in
+                ChatView(target: target)
+            }
+            .sheet(isPresented: $showCreateGroup) {
+                CreateGroupView { group in
+                    showCreateGroup = false
+                    if let group {
+                        path.append(ChatTarget.group(id: group.groupID, title: group.displayName))
+                    }
+                }
+            }
+            .sheet(isPresented: $showAddFriend) {
+                AddFriendView()
+            }
+            .sheet(isPresented: $showScanner) {
+                ScannerSheet()
+            }
     }
 }

@@ -15,7 +15,7 @@ struct LiveKitSurface: View {
     var body: some View {
         #if canImport(LiveKit)
         if let track = Self.videoTrack(room: room, local: local, identity: identity) {
-            SwiftUIVideoView(track, contentMode: local ? .fill : .fill)
+            SwiftUIVideoView(track, layoutMode: .fill)
                 .background(Color.black)
         } else {
             placeholder
@@ -53,12 +53,12 @@ struct LiveKitSurface: View {
     private static func videoTrack(room: AnyObject?, local: Bool, identity: String?) -> VideoTrack? {
         guard let room = room as? Room else { return nil }
         if local {
-            return room.localParticipant?.firstCameraVideoTrack
+            return room.localParticipant.firstCameraVideoTrack
         }
         let participants = Array(room.remoteParticipants.values)
         let target: RemoteParticipant?
         if let identity, !identity.isEmpty {
-            target = participants.first { $0.identity.stringValue == identity }
+            target = participants.first { $0.identity?.stringValue == identity }
         } else {
             target = participants.first
         }
