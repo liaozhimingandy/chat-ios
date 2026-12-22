@@ -55,6 +55,11 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.alsoapp.aim.tests
         GENERATE_INFOPLIST_FILE: YES
+        # App 的 PRODUCT_NAME 是 AIM（产物 AIM.app/AIM），而 XcodeGen 默认按 target 名
+        # ChatIOS 推导 TEST_HOST -> .../ChatIOS.app/ChatIOS，xcodebuild test 会报
+        # "Could not find test host for ChatIOSTests"。这里显式指到真实产物路径。
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/AIM.app/AIM"
+        BUNDLE_LOADER: "$(TEST_HOST)"
 
 schemes:
   ChatIOS:
