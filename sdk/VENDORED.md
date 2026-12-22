@@ -8,11 +8,11 @@
 | 项 | 值 |
 | --- | --- |
 | 上游仓库 | `git@github.com:liaozhimingandy/aim-sdk-core.git` |
-| 版本 | `sha-db2c28`（以 `sdk/build-info.json` 为准） |
-| 上游 commit | `db2c2885b9e6dcaaf0ea7e88de0df50d8a5970fe`（`main`） |
-| CI 运行 | workflow run `50986967145`（`ios` job 全绿：构建 → 切片校验 → dist 包 iOS 模拟器真实编译 → 上游 macOS `swift test`） |
-| artifact | `aim-sdk-ios-xcframework` → `aim-sdk-ios-sha-db2c28.zip`，sha256 `8ce8c0a8f2ea474b718c5c50a03372890e959e464d58625d31226c280f605887` |
-| 放入日期 | 2026-12-22 |
+| 版本 | `sha-8e3159`（以 `sdk/build-info.json` 为准） |
+| 上游 commit | `8e3159a445cfc5b597b68fc637a5398d025bc493`（`main`，含 `im.*Invite` 二维码邀请全套 API） |
+| CI 运行 | workflow run `51090337351`（`ios` job 全绿：构建 → 切片校验 → dist 包 iOS 模拟器真实编译 → 上游 macOS `swift test`） |
+| artifact | `aim-sdk-ios-xcframework`（artifact id `17561321648`）→ `aim-sdk-ios-sha-8e3159.zip`，sha256 `545bb54be0028e09176219f28d1a5c46a492812ae50d3ecf6fb982bccbaa402d` |
+| 放入日期 | 2026-12-23 |
 
 **除 `Sources/CAIM/shim.c`（见文末「本地补丁」）外，本目录与官方 zip 解压结果逐字节一致**：
 没有重写 `Package.swift`、没有改 `module.modulemap`、没有给 Swift 源码打补丁，也没有裁剪切片。
@@ -70,7 +70,7 @@ python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0     # 官�
 [ios] ios-arm64_x86_64-simulator -> arm64/x86_64, platform=iOS Simulator, minos 16.0
 [ios] ios-arm64                  -> arm64,         platform=iOS,           minos 16.0
 RESULT: ok
-state=full  version=sha-db2c28
+state=full  version=sha-8e3159
 ```
 
 ## 升级 SDK

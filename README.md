@@ -20,11 +20,11 @@ ChatIOS/
   Network/      HTTP 信封、账户中心/AIM 认证接口、Token Broker
   Auth/         Logto OIDC + PKCE、会话管理、设备身份
   Storage/      Keychain、多账号会话库、设置、通话记录
-  Features/     Messages / Chat / Contacts / Discovery / Me / Calls / Browser
+  Features/     Messages / Chat / Contacts / Discovery / Me / Calls / Browser / QR（邀请二维码）
   Components/   通用 UI 组件
   Resources/    Info.plist（Release 严格 ATS）、Info-Debug.plist（本地开发例外）
 Tests/AimIOSTests/   纯逻辑单测（无网络、无 UI）
-docs/          Android 审计、迁移对照表、SDK 能力缺口
+docs/          Android 审计、迁移对照表、SDK 能力缺口、二维码/邀请说明
 .github/workflows/ios-build.yml
 ```
 

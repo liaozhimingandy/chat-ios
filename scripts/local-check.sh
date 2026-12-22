@@ -175,6 +175,7 @@ else
     ChatIOS/Core/Formatters.swift ChatIOS/Core/JWT.swift ChatIOS/Core/MessageContent.swift
     ChatIOS/Core/MessageModel.swift
     ChatIOS/SDK/SDKModels.swift ChatIOS/SDK/AIMBackend.swift ChatIOS/SDK/AIMUnavailableBackend.swift
+    ChatIOS/Features/QR/InviteModels.swift ChatIOS/Features/QR/InviteQrParser.swift ChatIOS/Features/QR/InviteStore.swift
   )
   if OUT=$("$SWIFTC" -typecheck -swift-version 5 "${FILES[@]}" 2>&1); then
     ok "核心模型/SDK 协议层类型检查通过"

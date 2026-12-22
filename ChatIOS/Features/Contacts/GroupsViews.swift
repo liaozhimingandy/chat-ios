@@ -144,6 +144,7 @@ struct GroupDetailView: View {
     @State private var confirmDismiss = false
     @State private var showMembers = false
     @State private var showInvite = false
+    @State private var showGroupQR = false
     @State private var showChat = false
 
     enum EditField: String, Identifiable {
@@ -274,6 +275,9 @@ struct GroupDetailView: View {
                 Button {
                     showInvite = true
                 } label: { Label("邀请成员", systemImage: "person.badge.plus") }
+                Button {
+                    showGroupQR = true
+                } label: { Label("群二维码", systemImage: "qrcode") }
             }
 
             Section {
@@ -304,6 +308,9 @@ struct GroupDetailView: View {
             InviteMembersView(groupID: groupID, existing: Set(members.map { $0.userID })) {
                 Task { await load() }
             }
+        }
+        .sheet(isPresented: $showGroupQR) {
+            GroupQRCodeView(groupID: groupID, groupName: info?.displayName ?? groupName)
         }
         .alert(editingField?.title ?? "", isPresented: Binding(
             get: { editingField != nil },

@@ -487,6 +487,170 @@ struct JSONValueBox: Encodable, Sendable {
     }
 }
 
+// MARK: - 二维码 / 邀请（im.*Invite 系列）
+
+/// `Invite`：邀请凭证的元数据。明文 token 不在其中，只在创建/刷新时返回一次。
+struct SDKInvite: Decodable, Sendable {
+    let id: Int64
+    let inviteType: Int
+    let inviteTypeName: String
+    let targetID: String
+    let expireAt: Int64
+    let usageLimit: Int
+    let usageCount: Int
+    let approvalRequired: Bool
+    let status: Int
+    let statusName: String
+    let createdAt: Int64
+    let updatedAt: Int64
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        id = c.int64("id", "inviteID", "inviteId")
+        inviteType = c.int("inviteType", "invite_type")
+        inviteTypeName = c.string("inviteTypeName", "invite_type_name")
+        targetID = c.string("targetID", "targetId", "target_id")
+        expireAt = c.int64("expireAt", "expire_at")
+        usageLimit = c.int("usageLimit", "usage_limit")
+        usageCount = c.int("usageCount", "usage_count")
+        approvalRequired = c.bool("approvalRequired", "approval_required")
+        status = c.int("status")
+        statusName = c.string("statusName", "status_name")
+        createdAt = c.int64("createdAt", "created_at")
+        updatedAt = c.int64("updatedAt", "updated_at")
+    }
+}
+
+/// 创建/刷新邀请的结果：`token` + 完整邀请链接 `uri`。
+struct SDKInviteCreate: Decodable, Sendable {
+    let token: String
+    let uri: String
+    let invite: SDKInvite?
+    let reused: Bool
+    let revokedOld: Int
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        token = c.string("token")
+        uri = c.string("uri", "url", "inviteUrl")
+        invite = c.first(SDKInvite.self, ["invite"])
+        reused = c.bool("reused")
+        revokedOld = c.int("revokedOld", "revoked_old")
+    }
+}
+
+struct SDKInviteUserProfile: Decodable, Sendable {
+    let userID: String
+    let nickname: String
+    let faceURL: String
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        userID = c.string("userID", "userId", "user_id")
+        nickname = c.string("nickname", "nickName")
+        faceURL = c.string("faceURL", "faceUrl", "face_url")
+    }
+}
+
+struct SDKInviteGroupProfile: Decodable, Sendable {
+    let groupID: String
+    let groupName: String
+    let faceURL: String
+    let notification: String
+    let introduction: String
+    let ownerUserID: String
+    let memberCount: Int
+    let status: Int
+    let needVerification: Int
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        groupID = c.string("groupID", "groupId", "group_id")
+        groupName = c.string("groupName", "group_name")
+        faceURL = c.string("faceURL", "faceUrl", "face_url")
+        notification = c.string("notification")
+        introduction = c.string("introduction")
+        ownerUserID = c.string("ownerUserID", "ownerUserId", "owner_user_id")
+        memberCount = c.int("memberCount", "member_count")
+        status = c.int("status")
+        needVerification = c.int("needVerification", "need_verification")
+    }
+}
+
+/// `im.resolveInvite` 的结果：只带公开资料，不含成员列表。
+struct SDKResolvedInvite: Decodable, Sendable {
+    let inviteType: Int
+    let inviteTypeName: String
+    let inviteStatus: Int
+    let targetID: String
+    let user: SDKInviteUserProfile?
+    let group: SDKInviteGroupProfile?
+    let approvalRequired: Bool
+    let expireAt: Int64
+    let usageLimit: Int
+    let remainingUses: Int
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        inviteType = c.int("inviteType", "invite_type")
+        inviteTypeName = c.string("inviteTypeName", "invite_type_name")
+        inviteStatus = c.int("inviteStatus", "invite_status")
+        targetID = c.string("targetID", "targetId", "target_id")
+        user = c.first(SDKInviteUserProfile.self, ["user"])
+        group = c.first(SDKInviteGroupProfile.self, ["group"])
+        approvalRequired = c.bool("approvalRequired", "approval_required")
+        expireAt = c.int64("expireAt", "expire_at")
+        usageLimit = c.int("usageLimit", "usage_limit")
+        remainingUses = c.int("remainingUses", "remaining_uses")
+    }
+}
+
+struct SDKInviteAcceptFriend: Decodable, Sendable {
+    let status: String
+    let targetUserID: String
+    let needApproval: Bool
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        status = c.string("status")
+        targetUserID = c.string("targetUserID", "targetUserId", "target_user_id")
+        needApproval = c.bool("needApproval", "need_approval")
+    }
+}
+
+struct SDKInviteAcceptGroup: Decodable, Sendable {
+    let status: String
+    let groupID: String
+    let needApproval: Bool
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        status = c.string("status")
+        groupID = c.string("groupID", "groupId", "group_id")
+        needApproval = c.bool("needApproval", "need_approval")
+    }
+}
+
+struct SDKInviteRebate: Decodable, Sendable {
+    let revoked: Bool
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        revoked = c.bool("revoked")
+    }
+}
+
+struct SDKInviteList: Decodable, Sendable {
+    let total: Int64
+    let list: [SDKInvite]
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        total = c.int64("total")
+        list = c.first([SDKInvite].self, ["list", "invites"]) ?? []
+    }
+}
+
 // MARK: - 事件
 
 struct AimEvent: Sendable, Equatable {

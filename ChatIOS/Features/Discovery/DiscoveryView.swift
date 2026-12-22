@@ -1,12 +1,19 @@
 import AVFoundation
-import CoreImage.CIFilterBuiltins
 import SwiftUI
 
 /// 扫码结果。
 enum ScanResult {
     case user(String)
+    /// AIM 邀请（token）：交给邀请确认页 resolve 后再决定加好友 / 入群。
+    case invite(String)
     case qrLogin(String)
     case text(String)
+}
+
+/// sheet(item:) 需要一个 Identifiable 载体。
+struct InvitePayload: Identifiable {
+    let id = UUID()
+    let token: String
 }
 
 struct DiscoveryView: View {
@@ -16,6 +23,7 @@ struct DiscoveryView: View {
     @State private var showScanner = false
     @State private var showMyQR = false
     @State private var scanError: String?
+    @State private var invitePayload: InvitePayload?
 
     var body: some View {
         NavigationStack {
@@ -56,8 +64,17 @@ struct DiscoveryView: View {
             }
             .sheet(isPresented: $showMyQR) {
                 if let session = auth.session {
-                    MyQRCodeView(userID: session.userID, name: session.nickname.isEmpty ? session.userID : session.nickname)
+                    MyQRCodeView(userID: session.userID,
+                                 name: session.nickname.isEmpty ? session.userID : session.nickname,
+                                 faceURL: session.faceURL)
                 }
+            }
+            .sheet(item: $invitePayload) { payload in
+                InvitePreviewView(tokenOrURL: payload.token) { text in
+                    env.toast = text
+                }
+                .environmentObject(env)
+                .environmentObject(auth)
             }
         }
     }
@@ -67,6 +84,9 @@ struct DiscoveryView: View {
         case .user(let userID):
             UIPasteboard.general.string = userID
             env.toast = "已复制 userID：\(userID)"
+        case .invite(let token):
+            scanError = nil
+            invitePayload = InvitePayload(token: token)
         case .qrLogin(let content):
             Task { await confirmQrLogin(content) }
         case .text(let text):
@@ -89,66 +109,10 @@ struct DiscoveryView: View {
     }
 }
 
-struct MyQRCodeView: View {
-    @Environment(\.dismiss) private var dismiss
-    let userID: String
-    let name: String
-
-    private var payload: String { "aim://user/\(userID)" }
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                AvatarView(url: "", name: name, size: 64)
-                Text(name).font(.headline)
-                Text(userID).font(.footnote).foregroundStyle(.secondary)
-
-                if let image = QRCodeRenderer.image(for: payload) {
-                    Image(uiImage: image)
-                        .interpolation(.none)
-                        .resizable()
-                        .scaledToFit()
-                        .frame(width: 220, height: 220)
-                        .padding(14)
-                        .background(Color.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                } else {
-                    Text("二维码生成失败").font(.footnote).foregroundStyle(.secondary)
-                }
-
-                Text("对方用 AIM 扫一扫即可添加你")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-            }
-            .padding(.top, 24)
-            .navigationTitle("我的二维码")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("完成") { dismiss() }
-                }
-            }
-        }
-    }
-}
-
-enum QRCodeRenderer {
-    static func image(for text: String) -> UIImage? {
-        let filter = CIFilter.qrCodeGenerator()
-        filter.message = Data(text.utf8)
-        filter.correctionLevel = "M"
-        guard let output = filter.outputImage else { return nil }
-        let scaled = output.transformed(by: CGAffineTransform(scaleX: 10, y: 10))
-        let context = CIContext()
-        guard let cgImage = context.createCGImage(scaled, from: scaled.extent) else { return nil }
-        return UIImage(cgImage: cgImage)
-    }
-}
-
 /// 扫码页。
 ///
-/// 只做「识别 + 把内容交给调用方」，不做任何业务判断：
-/// user 链接 → 添加好友；qr_login token → 交给服务端确认登录；其它 → 当作链接/文本。
+/// 只做「识别 + 把内容交给调用方」，不做业务判断：
+/// AIM 邀请链接/裸 token → 邀请确认页；qr_login token → 交给服务端确认登录；其它 → 当作链接/文本。
 struct ScannerSheet: View {
     @Environment(\.dismiss) private var dismiss
     let onResult: (ScanResult) -> Void
@@ -220,14 +184,19 @@ struct ScannerSheet: View {
     }
 
     private func handle(_ code: String) {
-        if code.hasPrefix("aim://user/") {
-            onResult(.user(String(code.dropFirst("aim://user/".count))))
+        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
+        if case .valid(let token, _) = InviteQrParser.parse(trimmed) {
+            // AIM 邀请二维码：交给邀请确认页去 resolve（有效期、撤销、次数由服务端判断）。
+            onResult(.invite(token))
             dismiss()
-        } else if code.hasPrefix("http") {
-            onResult(.text(code))
+        } else if trimmed.hasPrefix("aim://user/") {
+            onResult(.user(String(trimmed.dropFirst("aim://user/".count))))
+            dismiss()
+        } else if trimmed.hasPrefix("http") {
+            onResult(.text(trimmed))
             dismiss()
         } else {
-            onResult(.qrLogin(code))
+            onResult(.qrLogin(trimmed))
             dismiss()
         }
     }

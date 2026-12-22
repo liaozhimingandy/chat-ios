@@ -110,7 +110,9 @@ struct MeView: View {
             }
             .sheet(isPresented: $showQR) {
                 if let session {
-                    MyQRCodeView(userID: session.userID, name: session.nickname)
+                    MyQRCodeView(userID: session.userID,
+                                 name: session.nickname.isEmpty ? session.userID : session.nickname,
+                                 faceURL: session.faceURL)
                 }
             }
             .confirmationDialog("退出后本机将不再保留登录状态，聊天记录保留在本机。", isPresented: $confirmLogout, titleVisibility: .visible) {

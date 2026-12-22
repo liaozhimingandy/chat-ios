@@ -314,6 +314,71 @@ final class AIMSDKBackend: AIMBackend, @unchecked Sendable {
         try await callOK("im.transferGroupOwner", ["groupID": groupID, "newOwnerUserID": newOwnerID])
     }
 
+    // MARK: - 二维码 / 邀请
+
+    func createFriendInvite() async throws -> SDKInviteCreate {
+        try upsertInvite("im.createFriendInvite", [:])
+    }
+
+    func refreshFriendInvite() async throws -> SDKInviteCreate {
+        try upsertInvite("im.refreshFriendInvite", [:])
+    }
+
+    func createGroupInvite(groupID: String, expireSeconds: Int64, usageLimit: Int, approvalRequired: Bool) async throws -> SDKInviteCreate {
+        var args: [String: Any] = [
+            "groupID": groupID,
+            "usageLimit": usageLimit,
+            "approvalRequired": approvalRequired,
+        ]
+        // expireSeconds <= 0 表示永久有效；只传有限值，交由 Core 决定 expireAt。
+        if expireSeconds > 0 { args["expireSeconds"] = Int(expireSeconds) }
+        return try upsertInvite("im.createGroupInvite", args)
+    }
+
+    func resolveInvite(_ tokenOrURI: String) async throws -> SDKResolvedInvite {
+        let obj = try await callObject("im.resolveInvite", ["token": tokenOrURI])
+        return try obj.decoded()
+    }
+
+    func acceptFriendInvite(_ tokenOrURI: String, reqMsg: String) async throws -> SDKInviteAcceptFriend {
+        var args: [String: Any] = ["token": tokenOrURI]
+        if !reqMsg.isEmpty { args["reqMsg"] = reqMsg }
+        let obj = try await callObject("im.acceptFriendInvite", args)
+        return try obj.decoded()
+    }
+
+    func acceptGroupInvite(_ tokenOrURI: String, reqMsg: String) async throws -> SDKInviteAcceptGroup {
+        var args: [String: Any] = ["token": tokenOrURI]
+        if !reqMsg.isEmpty { args["reqMsg"] = reqMsg }
+        let obj = try await callObject("im.acceptGroupInvite", args)
+        return try obj.decoded()
+    }
+
+    func revokeInvite(inviteID: Int64) async throws -> Bool {
+        let obj = try await callObject("im.revokeInvite", ["inviteID": inviteID])
+        let result: SDKInviteRebate = try obj.decoded()
+        return result.revoked
+    }
+
+    func inviteList(page: Int, pageSize: Int, inviteType: Int?, status: Int?) async throws -> SDKInviteList {
+        var args: [String: Any] = ["page": page, "pageSize": pageSize]
+        if let inviteType { args["inviteType"] = inviteType }
+        if let status { args["status"] = status }
+        let obj = try await callObject("im.getInviteList", args)
+        return try obj.decoded()
+    }
+
+    /// 创建/刷新邀请：返回体里 `token`、`uri` 与 `invite` 三部分都要解析，
+    /// 缺 `token` 时视为 Core 版本不支持（旧包），直接报错而不是返回空二维码。
+    private func upsertInvite(_ method: String, _ args: [String: Any]) async throws -> SDKInviteCreate {
+        let obj = try await callObject(method, args)
+        let result: SDKInviteCreate = try obj.decoded()
+        guard !result.token.isEmpty else {
+            throw AimError(kind: .sdk, message: "邀请创建结果缺少 token，请升级 AIM SDK 产物")
+        }
+        return result
+    }
+
     // MARK: - 单聊通话
 
     func startCall(calleeID: String, video: Bool) async throws -> CallSnapshot {

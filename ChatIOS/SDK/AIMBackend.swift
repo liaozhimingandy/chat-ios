@@ -71,6 +71,19 @@ protocol AIMBackend: AnyObject, Sendable {
     func setGroupMemberRole(groupID: String, userID: String, roleLevel: Int32) async throws
     func transferGroupOwner(groupID: String, newOwnerID: String) async throws
 
+    // 二维码 / 邀请
+    //
+    // 邀请的业务规则（token 生成、有效期、次数、审核、撤销）全部在 SDK Core + Server，
+    // 客户端只负责展示与把用户操作透传过去，不做本地判断。
+    func createFriendInvite() async throws -> SDKInviteCreate
+    func refreshFriendInvite() async throws -> SDKInviteCreate
+    func createGroupInvite(groupID: String, expireSeconds: Int64, usageLimit: Int, approvalRequired: Bool) async throws -> SDKInviteCreate
+    func resolveInvite(_ tokenOrURI: String) async throws -> SDKResolvedInvite
+    func acceptFriendInvite(_ tokenOrURI: String, reqMsg: String) async throws -> SDKInviteAcceptFriend
+    func acceptGroupInvite(_ tokenOrURI: String, reqMsg: String) async throws -> SDKInviteAcceptGroup
+    func revokeInvite(inviteID: Int64) async throws -> Bool
+    func inviteList(page: Int, pageSize: Int, inviteType: Int?, status: Int?) async throws -> SDKInviteList
+
     // 音视频通话
     func startCall(calleeID: String, video: Bool) async throws -> CallSnapshot
     func acceptCall(callID: String) async throws -> CallSnapshot

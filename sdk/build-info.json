@@ -1,6 +1,6 @@
 {
   "project": "aim-core-sdk",
-  "version": "sha-db2c28",
+  "version": "sha-8e3159",
   "artifact": "AIMCore.xcframework (static library, go -buildmode=c-archive)",
   "platform": "ios",
   "minos": "16.0",
@@ -9,10 +9,10 @@
     "ios-arm64_x86_64-simulator"
   ],
   "integration": "SwiftPM binaryTarget / vendored XCFramework",
-  "git_commit": "db2c2885b9e6dcaaf0ea7e88de0df50d8a5970fe",
-  "git_commit_short": "db2c28",
+  "git_commit": "8e3159a445cfc5b597b68fc637a5398d025bc493",
+  "git_commit_short": "8e3159",
   "branch": "main",
   "go_version": "go1.27.5",
-  "build_time": "2026-12-22T06:12:31Z",
-  "workflow_run_id": "50986967145"
+  "build_time": "2026-12-22T15:10:31Z",
+  "workflow_run_id": "51090337351"
 }

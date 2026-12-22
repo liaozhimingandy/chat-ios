@@ -69,8 +69,20 @@ final class AIMUnavailableBackend: AIMBackend, @unchecked Sendable {
     func setGroupMemberRole(groupID: String, userID: String, roleLevel: Int32) async throws { throw fail("设置成员角色") }
     func transferGroupOwner(groupID: String, newOwnerID: String) async throws { throw fail("转让群主") }
 
-    func startCall(calleeID: String, video: Bool) async throws -> CallSnapshot { throw fail("发起通话") }
-    func acceptCall(callID: String) async throws -> CallSnapshot { throw fail("接听") }
+    func createFriendInvite() async throws -> SDKInviteCreate { throw fail("个人二维码") }
+    func refreshFriendInvite() async throws -> SDKInviteCreate { throw fail("刷新个人二维码") }
+    func createGroupInvite(groupID: String, expireSeconds: Int64, usageLimit: Int, approvalRequired: Bool) async throws -> SDKInviteCreate {
+        throw fail("群二维码")
+    }
+    func resolveInvite(_ tokenOrURI: String) async throws -> SDKResolvedInvite { throw fail("解析邀请") }
+    func acceptFriendInvite(_ tokenOrURI: String, reqMsg: String) async throws -> SDKInviteAcceptFriend { throw fail("接受好友邀请") }
+    func acceptGroupInvite(_ tokenOrURI: String, reqMsg: String) async throws -> SDKInviteAcceptGroup { throw fail("接受群邀请") }
+    func revokeInvite(inviteID: Int64) async throws -> Bool { throw fail("撤销邀请") }
+    func inviteList(page: Int, pageSize: Int, inviteType: Int?, status: Int?) async throws -> SDKInviteList {
+        throw fail("邀请列表")
+    }
+
+    func startCall(calleeID: String, video: Bool) async throws -> CallSnapshot { throw fail("发起通话") }    func acceptCall(callID: String) async throws -> CallSnapshot { throw fail("接听") }
     func rejectCall(callID: String, reason: String) async throws -> CallSnapshot { throw fail("拒接") }
     func cancelCall(callID: String) async throws -> CallSnapshot { throw fail("取消通话") }
     func endCall(callID: String, reason: String) async throws -> CallSnapshot { throw fail("挂断") }

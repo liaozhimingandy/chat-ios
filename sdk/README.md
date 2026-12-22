@@ -1,8 +1,8 @@
-# AIM iOS SDK（`sha-db2c28`）
+# AIM iOS SDK（`sha-8e3159`）
 
 Go Core → C ABI（`aim_unified_*`）→ Swift 门面 `AIMSDK`；音视频由 LiveKit Swift SDK 承担。
 
-- 版本：`sha-db2c28`（源码基于 `db2c28`）
+- 版本：`sha-8e3159`（源码基于 `8e3159`）
 - Core 二进制：`AIMCore.xcframework`（**静态库**，含 `ios-arm64` 与 `ios-arm64_x86_64-simulator` 切片）
 - 最低系统：iOS 16.0
 - 依赖：LiveKit Swift `2.9.0`（SwiftPM 会自动拉取）
@@ -21,12 +21,12 @@ packages:
 
 ### B. 远程二进制引用
 
-`aim-sdk-ios-sha-db2c28.zip` 可作为 SwiftPM `binaryTarget` 的来源。在一个壳包里这样写：
+`aim-sdk-ios-sha-8e3159.zip` 可作为 SwiftPM `binaryTarget` 的来源。在一个壳包里这样写：
 
 ```swift
 .binaryTarget(
     name: "AIMCore",
-    url: "https://<你的分发地址>/aim-sdk-ios-sha-db2c28.zip",
+    url: "https://<你的分发地址>/aim-sdk-ios-sha-8e3159.zip",
     checksum: "<zip 的 sha256>"
 )
 ```
