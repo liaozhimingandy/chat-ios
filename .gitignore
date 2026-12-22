@@ -1,0 +1,33 @@
+# Xcode / SwiftPM
+build/
+DerivedData/
+*.xcuserstate
+xcuserdata/
+*.xcworkspace/xcuserdata/
+*.xcodeproj/xcuserdata/
+*.xcodeproj/project.xcworkspace/xcuserdata/
+.swiftpm/
+Package.resolved.bak
+
+# 由 xcodegen 生成，不入库（以 project.yml / project-sdk.yml 为唯一事实来源）
+*.xcodeproj
+
+# 构建产物
+*.ipa
+*.dSYM
+*.xcarchive
+*.xcresult
+*.log
+
+# 本地产物 / 临时文件
+.DS_Store
+*.p12
+*.mobileprovision
+ExportOptions.plist
+build-signing.keychain-db
+
+# 依赖产物：AIMCore.xcframework 必须入库（CI 靠它链接 SDK），
+# 但原始分发包与解包临时目录不入库（二进制体积大，且当前分发包不可用，见 sdk/VENDORED.md）
+sdk/*.zip
+sdk/_unpack/
+Vendor/AIMCore/*.a

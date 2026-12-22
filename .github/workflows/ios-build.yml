@@ -1,0 +1,372 @@
+name: iOS Build
+
+on:
+  push:
+    branches: [main, master, develop]
+  pull_request:
+    branches: [main, master, develop]
+  workflow_dispatch:
+    inputs:
+      force_sdk_free:
+        description: "忽略 AIMCore.xcframework，强制走不链接 SDK 的构建"
+        type: boolean
+        default: false
+
+concurrency:
+  group: ios-build-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PROJECT_NAME: ChatIOS
+  SCHEME: ChatIOS
+  APP_NAME: AIM
+  # 固定 Xcode 版本；runner 上没有该版本时回退到默认版本，并在 summary 里记录实际版本。
+  XCODE_VERSION: "16.2"
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # 0) 校验 AIM SDK 二进制：决定用哪套 spec、能否带 SDK 跑模拟器测试
+  # ---------------------------------------------------------------------------
+  verify-sdk:
+    name: Verify AIM SDK binary
+    runs-on: macos-15
+    timeout-minutes: 10
+    outputs:
+      state: ${{ steps.check.outputs.state }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Inspect xcframework
+        id: check
+        run: |
+          set -uo pipefail
+          REPORT=$(python3 scripts/verify-sdk-artifact.py sdk/AIMCore.xcframework || true)
+          echo "$REPORT"
+          STATE=$(echo "$REPORT" | python3 -c "import json,sys; print(json.load(sys.stdin).get('state','invalid'))" 2>/dev/null || echo invalid)
+          if [ "${{ inputs.force_sdk_free }}" = "true" ]; then
+            STATE="none"
+            echo "::notice::手动选择跳过 SDK"
+          fi
+          echo "state=$STATE" >> "$GITHUB_OUTPUT"
+          case "$STATE" in
+            full)   echo "::notice::SDK 可用（device + simulator），带 SDK 编译并跑测试" ;;
+            device) echo "::warning::SDK 只有 device 切片：带 SDK 编译用真机目标，单元测试退回不链接 SDK" ;;
+            none)   echo "::warning::未发现可用的 AIMCore.xcframework，本次不链接 AIM SDK（App 会显式提示 IM 能力未就绪）" ;;
+            *)      echo "::error::AIMCore.xcframework 存在但校验失败，见上方报告" ;;
+          esac
+
+  # ---------------------------------------------------------------------------
+  # 1) 编译 / 测试 / 未签名归档
+  # ---------------------------------------------------------------------------
+  build:
+    name: Build, Test & Archive (unsigned)
+    needs: verify-sdk
+    runs-on: macos-15
+    timeout-minutes: 60
+    outputs:
+      xcode_version: ${{ steps.toolchain.outputs.xcode }}
+      swift_version: ${{ steps.toolchain.outputs.swift }}
+      sdk_state: ${{ needs.verify-sdk.outputs.state }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Select Xcode
+        id: toolchain
+        run: |
+          set -euo pipefail
+          ls -1 /Applications | grep -E '^Xcode' || true
+          candidate="/Applications/Xcode_${XCODE_VERSION}.app"
+          if [ -d "$candidate" ]; then
+            sudo xcode-select -s "$candidate"
+          else
+            echo "::warning::未找到 Xcode ${XCODE_VERSION}，使用 runner 默认版本"
+          fi
+          xcodebuild -version | tee xcode-version.txt
+          swift --version | tee swift-version.txt
+          echo "xcode=$(head -n1 xcode-version.txt)" >> "$GITHUB_OUTPUT"
+          echo "swift=$(head -n1 swift-version.txt)" >> "$GITHUB_OUTPUT"
+
+      - name: Install XcodeGen
+        run: |
+          set -euo pipefail
+          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
+          xcodegen --version
+
+      - name: Decide spec & destinations
+        id: plan
+        run: |
+          set -euo pipefail
+          STATE="${{ needs.verify-sdk.outputs.state }}"
+          UDID=$(xcrun simctl list devices available -j \
+            | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[dev for rt,devs in d.items() if 'iOS' in rt for dev in devs if dev.get('isAvailable') and dev['name'].startswith('iPhone')]; c.sort(key=lambda x: [int(p) if p.isdigit() else 0 for p in x.get('runtime','').replace('iOS-','').split('-')], reverse=True); print(c[0]['udid'] if c else '')")
+          if [ -z "$UDID" ]; then echo "::error::没有可用的 iPhone 模拟器"; exit 1; fi
+          echo "simulator=platform=iOS Simulator,id=$UDID" >> "$GITHUB_OUTPUT"
+          echo "device=generic/platform=iOS" >> "$GITHUB_OUTPUT"
+          if [ "$STATE" = "none" ] || [ "$STATE" = "invalid" ]; then
+            echo "spec=project.yml" >> "$GITHUB_OUTPUT"
+            echo "sdk=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "spec=project-sdk.yml" >> "$GITHUB_OUTPUT"
+            echo "sdk=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec "${{ steps.plan.outputs.spec }}"
+          ls -la
+
+      - name: Build settings & package resolution
+        run: |
+          set -euo pipefail
+          xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showBuildSettings \
+            2>/dev/null | grep -E 'PRODUCT_BUNDLE_IDENTIFIER|SWIFT_VERSION|IPHONEOS_DEPLOYMENT_TARGET|INFOPLIST_FILE' \
+            | sort -u | tee build-settings.txt
+          xcodebuild -resolvePackageDependencies \
+            -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" 2>&1 | tee resolve-packages.txt
+          find . -name "Package.resolved" -maxdepth 6 -print -exec cat {} \; | tee package-resolved.txt
+
+      - name: Build Debug
+        run: |
+          set -euo pipefail
+          DEST="${{ steps.plan.outputs.simulator }}"
+          if [ "${{ steps.plan.outputs.sdk }}" = "1" ] && [ "${{ needs.verify-sdk.outputs.state }}" = "device" ]; then
+            DEST="${{ steps.plan.outputs.device }}"
+          fi
+          echo "destination=$DEST"
+          xcodebuild build \
+            -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Debug \
+            -destination "$DEST" -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build-debug.log
+          grep -q "BUILD SUCCEEDED" build-debug.log
+
+      - name: Collect Debug diagnostics
+        if: always()
+        run: |
+          {
+            echo "=== errors ==="
+            grep -nE "error:" build-debug.log | head -80 || echo "none"
+            echo "=== warnings (first 40) ==="
+            grep -nE "warning:" build-debug.log | head -40 || echo "none"
+          } > diagnostics-debug.txt 2>/dev/null || true
+          cat diagnostics-debug.txt || true
+
+      - name: Run unit tests
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.verify-sdk.outputs.state }}" = "device" ]; then
+            echo "::warning::SDK 只有 device 切片，模拟器无法链接；测试改用不链接 SDK 的工程"
+            xcodegen generate --spec project.yml
+          fi
+          xcodebuild test \
+            -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Debug \
+            -destination "${{ steps.plan.outputs.simulator }}" \
+            -derivedDataPath build/DerivedData \
+            -resultBundlePath build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee test.log
+          grep -q "TEST SUCCEEDED" test.log
+
+      - name: Unit test summary
+        if: always()
+        run: |
+          {
+            echo "=== passed ==="; grep -cE "Test Case .* passed" test.log 2>/dev/null || echo 0
+            echo "=== failures ==="; grep -E "Test Case .* failed|error:" test.log | head -50 || echo none
+          } | tee test-summary.txt || true
+
+      - name: Build Release
+        run: |
+          set -euo pipefail
+          xcodebuild build \
+            -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Release \
+            -destination "${{ steps.plan.outputs.device }}" -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            2>&1 | tee build-release.log
+          grep -q "BUILD SUCCEEDED" build-release.log
+
+      - name: Archive (unsigned .xcarchive)
+        run: |
+          set -euo pipefail
+          xcodebuild archive \
+            -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Release \
+            -destination "${{ steps.plan.outputs.device }}" \
+            -archivePath build/AIM.xcarchive -derivedDataPath build/DerivedData \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            CODE_SIGN_ENTITLEMENTS="" \
+            2>&1 | tee archive.log
+          grep -q "ARCHIVE SUCCEEDED" archive.log
+          {
+            echo "CFBundleShortVersionString: $(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleShortVersionString' build/AIM.xcarchive/Info.plist 2>/dev/null || echo n/a)"
+            echo "CFBundleVersion: $(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' build/AIM.xcarchive/Info.plist 2>/dev/null || echo n/a)"
+          } | tee build-info.txt
+
+      - name: Check archive integrity
+        run: |
+          set -euo pipefail
+          APP="build/AIM.xcarchive/Products/Applications/${APP_NAME}.app"
+          test -d "$APP"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" | tee bundle-id.txt
+          /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist" | tee display-name.txt
+          lipo -info "$APP/${APP_NAME}" | tee arch.txt
+
+      - name: Note signing status
+        run: |
+          {
+            echo "IPA signing: 未生成签名 IPA。本 job 只做无签名编译与 xcarchive。"
+            echo "未签名的 xcarchive 不能直接安装到 iPhone；安装需要 Developer 证书 + provisioning profile。"
+            echo "如需签名 IPA：配置 APPLE_CERTIFICATE_BASE64 / APPLE_CERTIFICATE_PASSWORD /"
+            echo "APPLE_PROVISIONING_PROFILE_BASE64 / APPLE_TEAM_ID / APPLE_BUNDLE_ID 后重跑。"
+          } | tee signing-status.txt
+
+      - name: Upload build artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aim-ios-unsigned-${{ github.run_number }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            xcode-version.txt
+            swift-version.txt
+            build-settings.txt
+            resolve-packages.txt
+            package-resolved.txt
+            build-debug.log
+            build-release.log
+            test.log
+            archive.log
+            diagnostics-debug.txt
+            test-summary.txt
+            build-info.txt
+            bundle-id.txt
+            display-name.txt
+            arch.txt
+            signing-status.txt
+            build/TestResults.xcresult
+            build/AIM.xcarchive
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## AIM iOS 构建"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| Xcode | ${{ steps.toolchain.outputs.xcode }} |"
+            echo "| Swift | ${{ steps.toolchain.outputs.swift }} |"
+            echo "| 工程 spec | ${{ steps.plan.outputs.spec }} |"
+            echo "| AIM SDK 状态 | ${{ needs.verify-sdk.outputs.state }} |"
+            echo "| Debug | $(grep -c 'BUILD SUCCEEDED' build-debug.log 2>/dev/null || echo 0) |"
+            echo "| 单测 | $(grep -c 'TEST SUCCEEDED' test.log 2>/dev/null || echo 0) |"
+            echo "| Release | $(grep -c 'BUILD SUCCEEDED' build-release.log 2>/dev/null || echo 0) |"
+            echo "| 未签名归档 | $(grep -c 'ARCHIVE SUCCEEDED' archive.log 2>/dev/null || echo 0) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # 2) 可选：签名 IPA（仅当配置了签名 secrets；与无签名归档严格区分）
+  # ---------------------------------------------------------------------------
+  signed-ipa:
+    name: Signed IPA (optional)
+    needs: [build, verify-sdk]
+    runs-on: macos-15
+    timeout-minutes: 45
+    env:
+      APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
+      APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+      APPLE_PROVISIONING_PROFILE_BASE64: ${{ secrets.APPLE_PROVISIONING_PROFILE_BASE64 }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_BUNDLE_ID: ${{ secrets.APPLE_BUNDLE_ID }}
+    steps:
+      - name: Check signing secrets
+        id: check
+        run: |
+          if [ -n "${APPLE_CERTIFICATE_BASE64}" ] && [ -n "${APPLE_PROVISIONING_PROFILE_BASE64}" ] && [ -n "${APPLE_TEAM_ID}" ]; then
+            echo "enabled=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::未配置签名 secrets，跳过签名 IPA"
+          fi
+
+      - uses: actions/checkout@v4
+        if: steps.check.outputs.enabled == 'true'
+
+      - name: Install XcodeGen
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app" 2>/dev/null || true
+          command -v xcodegen >/dev/null || brew install xcodegen
+
+      - name: Import signing assets
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          KEYCHAIN=build-signing.keychain-db
+          PW=$(uuidgen)
+          security create-keychain -p "$PW" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$PW" "$KEYCHAIN"
+          echo "$APPLE_CERTIFICATE_BASE64" | base64 --decode > cert.p12
+          security import cert.p12 -k "$KEYCHAIN" -P "$APPLE_CERTIFICATE_PASSWORD" \
+            -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$PW" "$KEYCHAIN" >/dev/null
+          security list-keychain -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          mkdir -p ~/Library/MobileDevice/Provisioning\ Profiles
+          echo "$APPLE_PROVISIONING_PROFILE_BASE64" | base64 --decode \
+            > ~/Library/MobileDevice/Provisioning\ Profiles/profile.mobileprovision
+
+      - name: Archive with signing
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          if [ "${{ needs.verify-sdk.outputs.state }}" = "none" ]; then SPEC=project.yml; else SPEC=project-sdk.yml; fi
+          xcodegen generate --spec "$SPEC"
+          xcodebuild archive \
+            -project ChatIOS.xcodeproj -scheme ChatIOS -configuration Release \
+            -destination "generic/platform=iOS" \
+            -archivePath build/AIM-signed.xcarchive \
+            DEVELOPMENT_TEAM="${APPLE_TEAM_ID}" \
+            PRODUCT_BUNDLE_IDENTIFIER="${APPLE_BUNDLE_ID:-com.alsoapp.im}" \
+            CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER="profile" \
+            2>&1 | tee archive-signed.log
+
+      - name: Export IPA
+        if: steps.check.outputs.enabled == 'true'
+        run: |
+          set -euo pipefail
+          cat > ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0">
+          <dict>
+            <key>method</key><string>development</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>stripSwiftSymbols</key><true/>
+            <key>compileBitcode</key><false/>
+          </dict>
+          </plist>
+          PLIST
+          xcodebuild -exportArchive -archivePath build/AIM-signed.xcarchive \
+            -exportPath build/ipa -exportOptionsPlist ExportOptions.plist 2>&1 | tee export.log
+          ls -lh build/ipa
+
+      - name: Upload signed IPA
+        if: steps.check.outputs.enabled == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: aim-ios-signed-ipa-${{ github.run_number }}
+          path: |
+            build/ipa/*.ipa
+            archive-signed.log
+            export.log
+          retention-days: 14
+
+      - name: Cleanup keychain
+        if: always()
+        run: |
+          security delete-keychain build-signing.keychain-db 2>/dev/null || true
+          rm -f cert.p12 ExportOptions.plist

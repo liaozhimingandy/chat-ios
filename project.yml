@@ -1,0 +1,73 @@
+name: ChatIOS
+options:
+  bundleIdPrefix: com.alsoapp
+  deploymentTarget:
+    iOS: "16.0"
+  createIntermediateGroups: true
+  groupSortPosition: top
+
+configs:
+  Debug: debug
+  Release: release
+
+settings:
+  base:
+    SWIFT_VERSION: "5.9"
+    IPHONEOS_DEPLOYMENT_TARGET: "16.0"
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Automatic
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+    CLANG_ENABLE_MODULES: YES
+
+targets:
+  ChatIOS:
+    type: application
+    platform: iOS
+    sources:
+      - path: ChatIOS
+        excludes:
+          - "Resources/Info.plist"
+          - "Resources/Info-Debug.plist"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alsoapp.im
+        PRODUCT_NAME: AIM
+        INFOPLIST_FILE: ChatIOS/Resources/Info.plist
+        INFOPLIST_KEY_CFBundleDisplayName: AIM
+        ASSETCATALOG_COMPILER_APPICON_NAME: ""
+        SWIFT_EMIT_LOC_STRINGS: NO
+      configs:
+        Debug:
+          INFOPLIST_FILE: ChatIOS/Resources/Info-Debug.plist
+    # Info.plist 由仓库自带（含 ATS / 权限描述 / 后台模式），不由 XcodeGen 生成。
+
+  ChatIOSTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests/AimIOSTests
+    dependencies:
+      - target: ChatIOS
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.alsoapp.im.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  ChatIOS:
+    build:
+      targets:
+        ChatIOS: all
+        ChatIOSTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      gatherCoverageData: true
+      targets:
+        - ChatIOSTests
+    archive:
+      config: Release
