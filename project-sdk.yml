@@ -59,7 +59,10 @@ targets:
         INFOPLIST_FILE: ChatIOS/Resources/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: AIM
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) AIM_SDK_LINKED"
-        OTHER_LDFLAGS: "$(inherited) -ObjC"
+        OTHER_LDFLAGS: "$(inherited) -ObjC -lresolv"
+        # -lresolv：AIMCore 是 Go 编出来的静态库（c-archive），Go runtime 里的 DNS 解析
+        # 会引用 res_9_ninit / res_9_nsearch / res_9_nclose，这些符号在 libresolv 里，
+        # 不显式链接就会在 Ld 阶段报 Undefined symbols（x86_64 模拟器先炸，arm64 同样需要）。
       configs:
         Debug:
           INFOPLIST_FILE: ChatIOS/Resources/Info-Debug.plist
