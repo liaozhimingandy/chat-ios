@@ -317,11 +317,11 @@ final class AIMSDKBackend: AIMBackend, @unchecked Sendable {
     // MARK: - 二维码 / 邀请
 
     func createFriendInvite() async throws -> SDKInviteCreate {
-        try upsertInvite("im.createFriendInvite", [:])
+        try await upsertInvite("im.createFriendInvite", [:])
     }
 
     func refreshFriendInvite() async throws -> SDKInviteCreate {
-        try upsertInvite("im.refreshFriendInvite", [:])
+        try await upsertInvite("im.refreshFriendInvite", [:])
     }
 
     func createGroupInvite(groupID: String, expireSeconds: Int64, usageLimit: Int, approvalRequired: Bool) async throws -> SDKInviteCreate {
@@ -332,7 +332,7 @@ final class AIMSDKBackend: AIMBackend, @unchecked Sendable {
         ]
         // expireSeconds <= 0 表示永久有效；只传有限值，交由 Core 决定 expireAt。
         if expireSeconds > 0 { args["expireSeconds"] = Int(expireSeconds) }
-        return try upsertInvite("im.createGroupInvite", args)
+        return try await upsertInvite("im.createGroupInvite", args)
     }
 
     func resolveInvite(_ tokenOrURI: String) async throws -> SDKResolvedInvite {
