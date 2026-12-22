@@ -375,11 +375,11 @@ struct ChatView: View {
             let type = pickerItem.supportedContentTypes.first
             if type?.conforms(to: .movie) == true {
                 let url = try MediaStore.writeData(data, ext: "mp4")
-                let preview = ChatMessage(clientMsgID: "", contentType: ContentTypes.video, content: url.absolutePath)
+                let preview = ChatMessage(clientMsgID: "", contentType: ContentTypes.video, content: url.path)
                 await model.sendMedia(.video(path: url.path, duration: 0, fileName: url.lastPathComponent), localPreview: preview)
             } else if let image = UIImage(data: data) {
                 let url = try MediaStore.writeImage(image)
-                let preview = ChatMessage(clientMsgID: "", contentType: ContentTypes.picture, content: url.absolutePath)
+                let preview = ChatMessage(clientMsgID: "", contentType: ContentTypes.picture, content: url.path)
                 await model.sendMedia(.image(path: url.path), localPreview: preview)
             }
         } catch {
@@ -390,7 +390,7 @@ struct ChatView: View {
     private func send(image: UIImage) async {
         do {
             let url = try MediaStore.writeImage(image)
-            let preview = ChatMessage(clientMsgID: "", contentType: ContentTypes.picture, content: url.absolutePath)
+            let preview = ChatMessage(clientMsgID: "", contentType: ContentTypes.picture, content: url.path)
             await model.sendMedia(.image(path: url.path), localPreview: preview)
         } catch {
             model.errorMessage = error.asAimError.displayMessage

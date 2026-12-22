@@ -70,6 +70,9 @@ final class CallManager: NSObject, ObservableObject {
     @Published private(set) var errorText: String?
 
     private let backend: AIMBackend
+
+    /// LiveKit 房间对象（由 SDK 的 AIMMediaEngine 持有），未链接 SDK 时为 nil。
+    var mediaRoom: AnyObject? { backend.mediaRoom }
     private let auth: AuthRepository
     private let settings: AppSettings
     private let history: CallHistoryStore
