@@ -25,13 +25,16 @@ env:
   # 会导致 -showdestinations 只剩一个 ineligible 的 "Any iOS Device"。
   XCODE_VERSION: ""
 
+# 关于 runner：macos-26 / macos-15 的 arm64 托管机长期排队，排队超过约 15 分钟会被
+# GitHub 直接 cancel（结论 cancelled、没有任何 step 日志）。macos-15-intel 不在该
+# 容量受限范围内，实际能更快拿到机器。可用仓库变量 IOS_RUNNER 覆盖。
 jobs:
   # ---------------------------------------------------------------------------
   # 0) 校验 AIM SDK 二进制：决定用哪套 spec、能否带 SDK 跑模拟器测试
   # ---------------------------------------------------------------------------
   verify-sdk:
     name: Verify AIM SDK binary
-    runs-on: macos-15
+    runs-on: ubuntu-latest
     timeout-minutes: 10
     outputs:
       state: ${{ steps.check.outputs.state }}
@@ -72,7 +75,7 @@ jobs:
   build:
     name: Build, Test & Archive (unsigned)
     needs: verify-sdk
-    runs-on: macos-15
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 60
     outputs:
       xcode_version: ${{ steps.toolchain.outputs.xcode }}
@@ -409,7 +412,7 @@ jobs:
   signed-ipa:
     name: Signed IPA (optional)
     needs: [build, verify-sdk]
-    runs-on: macos-15
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     env:
       APPLE_CERTIFICATE_BASE64: ${{ secrets.APPLE_CERTIFICATE_BASE64 }}
