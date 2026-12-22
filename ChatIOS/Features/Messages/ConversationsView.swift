@@ -29,7 +29,8 @@ struct ConversationsView: View {
             .modifier(ConversationsNavigationAndSheets(path: $path,
                                                        showCreateGroup: $showCreateGroup,
                                                        showAddFriend: $showAddFriend,
-                                                       showScanner: $showScanner))
+                                                       showScanner: $showScanner,
+                                                       onScanResult: handleScan))
             .task {
                 model.bind(env)
                 await model.load()
@@ -216,6 +217,7 @@ private struct ConversationsNavigationAndSheets: ViewModifier {
     @Binding var showCreateGroup: Bool
     @Binding var showAddFriend: Bool
     @Binding var showScanner: Bool
+    let onScanResult: (ScanResult) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -236,7 +238,7 @@ private struct ConversationsNavigationAndSheets: ViewModifier {
             .sheet(isPresented: $showScanner) {
                 ScannerSheet { result in
                     showScanner = false
-                    handleScan(result)
+                    onScanResult(result)
                 }
             }
     }
