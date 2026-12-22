@@ -91,9 +91,16 @@ jobs:
           set -uo pipefail
           ls -1 /Applications | grep -E '^Xcode' || true
 
+          # 只有「真能用」的运行时才算数：`simctl list runtimes` 里带 unavailable 的行说明
+          # 运行时存在但不可用（镜像里常见），这种也要排除，否则会选到 destination 全部
+          # ineligible 的 Xcode。
+          has_ios_runtime() {
+            xcrun simctl list runtimes 2>/dev/null \
+              | grep -E '^iOS [0-9]' | grep -v 'unavailable' | grep -q .
+          }
           xcode_usable() {
             xcodebuild -showsdks 2>/dev/null | grep -q 'iphonesimulator' || return 1
-            xcrun simctl list runtimes 2>/dev/null | grep -q 'iOS ' || return 1
+            has_ios_runtime || return 1
             return 0
           }
 
@@ -148,7 +155,7 @@ jobs:
             echo "已有可用 iPhone 模拟器"
             exit 0
           fi
-          RT=$(xcrun simctl list runtimes 2>/dev/null | grep -E 'iOS [0-9]' | head -n1 \
+          RT=$(xcrun simctl list runtimes 2>/dev/null | grep -E '^iOS [0-9]' | grep -v 'unavailable' | head -n1 \
                | sed -n 's/.*\(com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9A-Za-z-]*\).*/\1/p')
           DT=$(xcrun simctl list devicetypes 2>/dev/null | grep -E '^\s*iPhone' | tail -n1 \
                | sed -n 's/.*(\(com\.apple\.CoreSimulator\.SimDeviceType\.[^)]*\)).*/\1/p')
