@@ -401,7 +401,7 @@ struct SDKGroupMember: Decodable, Sendable {
 
 /// 发送草稿：与 Go `client.OutgoingMessageDraft` 字段一一对应。
 struct OutgoingDraft: Encodable, Sendable {
-    enum Kind: String, Sendable {
+    enum Kind: String, Codable, Sendable {
         case text, image, video, sound, file, location, quote
     }
 
