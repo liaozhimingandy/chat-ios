@@ -55,6 +55,23 @@ struct ConversationsView: View {
         }
     }
 
+    /// 扫码结果：user → 直接开会话；qrLogin / 文本按发现页的语义做轻处理。
+    private func handleScan(_ result: ScanResult) {
+        switch result {
+        case .user(let userID):
+            let me = auth.session?.userID ?? ""
+            path.append(ChatTarget.direct(peer: userID, title: userID, me: me))
+        case .qrLogin(let content):
+            env.toast = "扫码登录令牌已识别：\(content.prefix(12))…，请到「发现」页确认"
+        case .text(let text):
+            if text.hasPrefix("http") {
+                LinkRouter.open(text)
+            } else {
+                env.toast = text
+            }
+        }
+    }
+
     private var list: some View {
         List {
             if let error = model.errorMessage {
@@ -217,7 +234,10 @@ private struct ConversationsNavigationAndSheets: ViewModifier {
                 AddFriendView()
             }
             .sheet(isPresented: $showScanner) {
-                ScannerSheet()
+                ScannerSheet { result in
+                    showScanner = false
+                    handleScan(result)
+                }
             }
     }
 }
