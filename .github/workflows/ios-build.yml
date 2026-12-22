@@ -196,11 +196,14 @@ jobs:
           set -uo pipefail
           echo "device=generic/platform=iOS" >> "$GITHUB_OUTPUT"
 
+          # 诊断输出必须走 stderr / 文件：函数的 stdout 是返回值（UDID），
+          # 一旦把 grep 的结果打进 stdout，UDID 就变成一整段多行文本（上一轮就挂在这）。
           probe() {
             xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showdestinations \
               > destinations.txt 2>&1 || true
-            grep -E 'platform:iOS Simulator' destinations.txt || echo "(no simulator destination)"
-            sed -n 's/.*platform:iOS Simulator.*id:\([0-9A-Fa-f-]\{36\}\).*/\1/p' destinations.txt | head -n1
+            grep -E 'platform:iOS Simulator' destinations.txt > sim-dest.txt 2>&1 || true
+            cat sim-dest.txt >&2
+            sed -n 's/.*id:\([0-9A-Fa-f-]\{36\}\).*/\1/p' sim-dest.txt | head -n1
             return 0
           }
 
@@ -356,6 +359,7 @@ jobs:
             sim-runtimes.txt
             sim-devices.txt
             destinations.txt
+            sim-dest.txt
             build-settings.txt
             build-settings-raw.txt
             resolve-packages.txt
