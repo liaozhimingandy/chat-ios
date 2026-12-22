@@ -92,7 +92,7 @@ struct MeView: View {
                     Button {
                         showAccountSwitcher = true
                     } label: {
-                        SettingsRow(title: "切换账号", detail: "\(auth.savedAccounts.count) 个", icon: "person.2.circle.fill", iconTint: .orange)
+                        SettingsRow(title: "切换账号", icon: "person.2.circle.fill", iconTint: .orange, detail: "\(auth.savedAccounts.count) 个")
                     }
                     Button(role: .destructive) {
                         confirmLogout = true
