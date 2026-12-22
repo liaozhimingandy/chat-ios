@@ -56,6 +56,9 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.alsoapp.aim
         PRODUCT_NAME: AIM
+        # 模块名保持 ChatIOS：测试用 `@testable import ChatIOS`，而 PRODUCT_NAME 是 AIM
+        # （模块名默认跟随 PRODUCT_NAME，会变成 AIM，测试就报 no such module 'ChatIOS'）。
+        PRODUCT_MODULE_NAME: ChatIOS
         INFOPLIST_FILE: ChatIOS/Resources/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: AIM
         SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) AIM_SDK_LINKED"
