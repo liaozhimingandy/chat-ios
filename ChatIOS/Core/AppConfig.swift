@@ -43,7 +43,7 @@ enum AppConfig {
     }
 
     static var bundleIdentifier: String {
-        info["CFBundleIdentifier"] as? String ?? "com.alsoapp.im"
+        info["CFBundleIdentifier"] as? String ?? "com.alsoapp.aim"
     }
 
     /// Release：仅 HTTPS/WSS。Debug：允许 Info-Debug.plist 里的本地 http/ws。

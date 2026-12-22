@@ -4,7 +4,7 @@ import Security
 /// Keychain 封装。所有 Token、设备 ID、Logto 会话都放这里，不进 UserDefaults。
 enum Keychain {
     enum Item {
-        static let service = "com.alsoapp.im"
+        static let service = "com.alsoapp.aim"
         static let sessionVault = "session-vault"
         static let deviceIdentity = "device-identity"
         static let logtoTokens = "logto-tokens"

@@ -7,7 +7,7 @@ iOS 侧只做 UI、平台能力适配和业务编排，**不在 Swift 里重写 
 - 部署目标：iOS 16.0
 - 语言：Swift 5.9 / SwiftUI（少量 UIKit：相机、扫码、Safari、CallKit）
 - 工程生成：XcodeGen（`project.yml`），仓库不提交 `.xcodeproj`
-- 包名：`com.alsoapp.im`
+- 包名：`com.alsoapp.aim`
 - CI：GitHub Actions（macOS Runner）→ `.github/workflows/ios-build.yml`
 
 ## 目录结构

@@ -1,4 +1,4 @@
-# sdk/：AIM iOS SDK 官方发布包（原样副本，无本地改动）
+# sdk/：AIM iOS SDK 官方发布包（原样副本 + 一处本地补丁，见文末）
 
 本目录是 `aim-sdk-core` 的 **iOS 发布包原样副本**。App 侧只链接预编译产物，
 **构建本工程不需要 Go / cgo / 交叉编译脚本，也不会重新编译 Go Core**。
@@ -14,8 +14,8 @@
 | artifact | `aim-sdk-ios-xcframework` → `aim-sdk-ios-sha-db2c28.zip`，sha256 `8ce8c0a8f2ea474b718c5c50a03372890e959e464d58625d31226c280f605887` |
 | 放入日期 | 2026-12-22 |
 
-**本目录与官方 zip 解压结果逐字节一致**：没有重写 `Package.swift`、没有改 `module.modulemap`、
-没有给 Swift 源码打补丁，也没有裁剪切片。
+**除 `Sources/CAIM/shim.c`（见文末「本地补丁」）外，本目录与官方 zip 解压结果逐字节一致**：
+没有重写 `Package.swift`、没有改 `module.modulemap`、没有给 Swift 源码打补丁，也没有裁剪切片。
 
 ## 目录内容
 
@@ -87,3 +87,22 @@ state=full  version=sha-db2c28
 
 不要手改 `sdk/Sources/**` 或 `AIMCore.xcframework`：本地补丁会在下次升级时静默丢失。
 需要的改动请提到 `aim-sdk-core` 上游，由上游 CI 产出新包。
+
+## 本地补丁（1 处）
+
+### `Sources/CAIM/shim.c`
+
+- **原因**：`CAIM` 是纯头文件目标（只有 `aim_unified.h` + `module.modulemap`）。Xcode 16.4 的
+  SwiftPM 集成把每个 package target 编成单个对象文件 `Products/<config>/<Target>.o` 再参与
+  App 链接；没有源文件的 target 不会产出 `CAIM.o`，于是链接阶段直接失败：
+
+  ```
+  error: Build input file cannot be found:
+    .../Build/Products/Debug-iphonesimulator/CAIM.o
+  ```
+
+- **内容**：一个只 `#include "aim_unified.h"` 的空编译单元，不定义任何符号、不影响链接语义
+  （实现仍然全部来自 `AIMCore.xcframework`）。
+- **校验**：已写入 `SHA256SUMS`，`python3 -c` 或 `sha256sum -c` 均通过。
+- **后续**：上行到 `aim-sdk-core` 的发布脚本（生成 `Sources/CAIM` 时一并写出该空 TU），
+  上游发新包后本补丁可删除。

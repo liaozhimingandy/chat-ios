@@ -16,4 +16,5 @@ a7be1dcf7771513a235172af4c398a9dbd238be43540975d19cda690bc558e82  ./Sources/AIMS
 53c5a8ece1f9948aa43798cd2e5e0f6ef83defbfe9a3743847502eb699f367ee  ./Sources/AIMSDK/AIMProtocol.swift
 53960d230a2e7d4c330cdf2bbb2a7e113d423e38b1e2379866603825a2c09111  ./Sources/CAIM/include/aim_unified.h
 08bc90d9369cceb868ac3540f780ab5fd0c449b9fa10531240c9eb875d163794  ./Sources/CAIM/module.modulemap
+f98e81558a8de302f675d2d85ab05c2bfd0597e30a0e592a6ee09d47703cde70  ./Sources/CAIM/shim.c
 479e2cb2b72611c90a52ff6d5698ae679900d8d40b4de2f2964bb83409f6a71b  ./verify-artifact.py

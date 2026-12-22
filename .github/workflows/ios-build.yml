@@ -469,7 +469,7 @@ jobs:
             -destination "generic/platform=iOS" \
             -archivePath build/AIM-signed.xcarchive \
             DEVELOPMENT_TEAM="${APPLE_TEAM_ID}" \
-            PRODUCT_BUNDLE_IDENTIFIER="${APPLE_BUNDLE_ID:-com.alsoapp.im}" \
+            PRODUCT_BUNDLE_IDENTIFIER="${APPLE_BUNDLE_ID:-com.alsoapp.aim}" \
             CODE_SIGN_STYLE=Manual PROVISIONING_PROFILE_SPECIFIER="profile" \
             2>&1 | tee archive-signed.log
 

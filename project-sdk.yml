@@ -54,7 +54,7 @@ targets:
         product: LiveKit
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.alsoapp.im
+        PRODUCT_BUNDLE_IDENTIFIER: com.alsoapp.aim
         PRODUCT_NAME: AIM
         INFOPLIST_FILE: ChatIOS/Resources/Info.plist
         INFOPLIST_KEY_CFBundleDisplayName: AIM
@@ -74,7 +74,7 @@ targets:
       - target: ChatIOS
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.alsoapp.im.tests
+        PRODUCT_BUNDLE_IDENTIFIER: com.alsoapp.aim.tests
         GENERATE_INFOPLIST_FILE: YES
 
 schemes:
