@@ -50,16 +50,16 @@ jobs:
           echo "--- scripts/inspect-sdk.py ---"
           echo "$REPORT"
           STATE=$(echo "$REPORT" | python3 -c "import json,sys; print(json.load(sys.stdin).get('state','invalid'))" 2>/dev/null || echo invalid)
-          VERSION=$(echo "$REPORT" | python3 -c "import json,sys; print(json.load(sys.stdin).get('version') or '-')" 2>/dev/null || echo -)
+          SDKVER=$(echo "$REPORT" | python3 -c "import json,sys; print(json.load(sys.stdin).get('version') or '-')" 2>/dev/null || echo -)
           if [ "${{ inputs.force_sdk_free }}" = "true" ]; then
             STATE="none"
             echo "::notice::手动选择跳过 SDK"
           fi
           echo "state=$STATE" >> "$GITHUB_OUTPUT"
-          echo "sdk_version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=${SDKVER}" >> "$GITHUB_OUTPUT"
           case "$STATE" in
-            full)   echo "::notice::SDK 可用（device + simulator，$VERSION），带 SDK 编译并跑测试" ;;
-            device) echo "::warning::SDK 只有 device 切片（$VERSION）：带 SDK 编译用真机目标，单元测试退回不链接 SDK" ;;
+            full)   echo "::notice::SDK 可用（device + simulator，${SDKVER}），带 SDK 编译并跑测试" ;;
+            device) echo "::warning::SDK 只有 device 切片（${SDKVER}）：带 SDK 编译用真机目标，单元测试退回不链接 SDK" ;;
             none)   echo "::warning::未发现可用的 AIMCore.xcframework，本次不链接 AIM SDK（App 会显式提示 IM 能力未就绪）" ;;
             *)      echo "::error::AIMCore.xcframework 存在但校验失败，见上方报告" ;;
           esac
