@@ -20,8 +20,10 @@ env:
   PROJECT_NAME: ChatIOS
   SCHEME: ChatIOS
   APP_NAME: AIM
-  # 固定 Xcode 版本；runner 上没有该版本时回退到默认版本，并在 summary 里记录实际版本。
-  XCODE_VERSION: "16.2"
+  # Xcode 版本偏好。留空 = 自动挑选「带可用 iOS 模拟器运行时」的 Xcode（优先默认版本）。
+  # 不要钉死具体版本：macos-15 镜像里 Xcode 16.2 有 ios18.2 SDK，但没有对应模拟器运行时，
+  # 会导致 -showdestinations 只剩一个 ineligible 的 "Any iOS Device"。
+  XCODE_VERSION: ""
 
 jobs:
   # ---------------------------------------------------------------------------
@@ -81,27 +83,82 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Select Xcode
+        # 选 Xcode 的唯一标准是「能用」：有 iphonesimulator SDK 且真的有 iOS 模拟器运行时。
+        # macos-15 镜像里某些版本（例如 16.2）只有 SDK 没有运行时，选中它会让后面所有
+        # destination 解析失败（`iOS 18.2 is not installed`），所以这里逐个探测。
         id: toolchain
         run: |
           set -uo pipefail
           ls -1 /Applications | grep -E '^Xcode' || true
-          candidate="/Applications/Xcode_${XCODE_VERSION}.app"
-          if [ -d "$candidate" ]; then
-            sudo xcode-select -s "$candidate"
-          else
-            echo "::warning::未找到 Xcode ${XCODE_VERSION}，使用 runner 默认版本"
+
+          xcode_usable() {
+            xcodebuild -showsdks 2>/dev/null | grep -q 'iphonesimulator' || return 1
+            xcrun simctl list runtimes 2>/dev/null | grep -q 'iOS ' || return 1
+            return 0
+          }
+
+          try_xcode() {
+            sudo xcode-select -s "$1" 2>/dev/null || return 1
+            xcodebuild -version >/dev/null 2>&1 || return 1
+            xcode_usable || return 1
+            return 0
+          }
+
+          CANDIDATES=""
+          if [ -n "${XCODE_VERSION:-}" ]; then
+            CANDIDATES="/Applications/Xcode_${XCODE_VERSION}.app"
           fi
-          # runner 镜像里某些 Xcode 版本没有自带 iOS 平台（-showsdks 里没有 iphoneos），
-          # 那样连真机/模拟器 destination 都解析不了，必须回退到默认 Xcode。
-          if ! xcodebuild -showsdks 2>/dev/null | grep -q 'iphoneos'; then
-            echo "::warning::当前 Xcode 缺 iOS 平台，回退到 runner 默认 Xcode"
-            sudo xcode-select -s /Applications/Xcode.app 2>/dev/null || sudo xcode-select -r
+          CANDIDATES="$CANDIDATES /Applications/Xcode.app"
+          for d in /Applications/Xcode_*.app; do
+            [ -d "$d" ] || continue
+            CANDIDATES="$CANDIDATES $d"
+          done
+
+          SELECTED=""
+          for c in $CANDIDATES; do
+            [ -d "$c" ] || continue
+            echo "--- 探测 $c"
+            if try_xcode "$c"; then
+              SELECTED="$c"
+              echo "✓ 选用 $c"
+              break
+            fi
+            echo "✗ $c 缺少 iOS 模拟器运行时，跳过"
+          done
+
+          if [ -z "$SELECTED" ]; then
+            echo "::warning::没有任何 Xcode 同时具备 iphonesimulator SDK 和 iOS 运行时，退回默认 Xcode（构建可能失败）"
+            sudo xcode-select -r 2>/dev/null || true
           fi
+
           xcodebuild -version | tee xcode-version.txt
           xcodebuild -showsdks 2>/dev/null | grep -E 'iphoneos|iphonesimulator' | tee ios-sdks.txt || true
+          xcrun simctl list runtimes 2>/dev/null | tee sim-runtimes.txt || true
+          xcrun simctl list devices available 2>/dev/null | tee sim-devices.txt || true
           swift --version | tee swift-version.txt
           echo "xcode=$(head -n1 xcode-version.txt)" >> "$GITHUB_OUTPUT"
           echo "swift=$(head -n1 swift-version.txt)" >> "$GITHUB_OUTPUT"
+          echo "path=${SELECTED:-default}" >> "$GITHUB_OUTPUT"
+
+      - name: Ensure a simulator device
+        # 镜像里运行时齐了但没有任何 iPhone 设备时，主动建一台，避免 destination 为空。
+        run: |
+          set -uo pipefail
+          if xcrun simctl list devices available 2>/dev/null | grep -q 'iPhone'; then
+            echo "已有可用 iPhone 模拟器"
+            exit 0
+          fi
+          RT=$(xcrun simctl list runtimes 2>/dev/null | grep -E 'iOS [0-9]' | head -n1 \
+               | sed -n 's/.*\(com\.apple\.CoreSimulator\.SimRuntime\.iOS-[0-9A-Za-z-]*\).*/\1/p')
+          DT=$(xcrun simctl list devicetypes 2>/dev/null | grep -E '^\s*iPhone' | tail -n1 \
+               | sed -n 's/.*(\(com\.apple\.CoreSimulator\.SimDeviceType\.[^)]*\)).*/\1/p')
+          echo "runtime=${RT:-none} devicetype=${DT:-none}"
+          if [ -n "${RT:-}" ] && [ -n "${DT:-}" ]; then
+            xcrun simctl create "CI iPhone" "$DT" "$RT" || echo "::warning::simctl create 失败"
+            xcrun simctl list devices available | tee sim-devices.txt || true
+          else
+            echo "::warning::找不到可用的 iOS 运行时或设备类型，后续 destination 可能为空"
+          fi
 
       - name: Install XcodeGen
         run: |
@@ -131,31 +188,43 @@ jobs:
       - name: Pick destinations
         # 必须用当前 Xcode 的 `-showdestinations`：simctl 列出的 runtime 可能属于别的 Xcode 版本，
         # 拿它的 UDID 会让 xcodebuild 报 “Unable to find a destination matching…”。
-        # runner 镜像里某些 Xcode（如 16.2）会出现 “iOS 18.2 is not installed” 导致没有任何可用
-        # destination，这里回退到 runner 默认 Xcode 再试一次。
+        # 注意：run 脚本是 `bash -e` 执行的，`grep` 无匹配会返回 1，配合 pipefail 会把
+        # `UDID=$(...)` 变成失败赋值，从而静默退出（上一轮就是这样挂的，日志里一个字都没有）。
+        # 所以：管道里不放 grep，函数永远返回 0，取值时再加 `|| true`。
         id: dest
         run: |
           set -uo pipefail
           echo "device=generic/platform=iOS" >> "$GITHUB_OUTPUT"
 
-          pick_simulator() {
+          probe() {
             xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showdestinations \
               > destinations.txt 2>&1 || true
-            grep -E 'platform:iOS Simulator' destinations.txt || true
-            grep -E 'platform:iOS Simulator' destinations.txt \
-              | sed -n 's/.*id:\([0-9A-Fa-f-]*\).*/\1/p' | head -n1
+            grep -E 'platform:iOS Simulator' destinations.txt || echo "(no simulator destination)"
+            sed -n 's/.*platform:iOS Simulator.*id:\([0-9A-Fa-f-]\{36\}\).*/\1/p' destinations.txt | head -n1
+            return 0
           }
 
-          UDID=$(pick_simulator)
+          UDID="$(probe || true)"
           if [ -z "$UDID" ]; then
-            echo "::warning::当前 Xcode 没有可用 iOS 模拟器 destination，回退到 runner 默认 Xcode"
-            sudo xcode-select -s /Applications/Xcode.app 2>/dev/null || sudo xcode-select -r
-            xcodebuild -version | tee -a xcode-version.txt
-            UDID=$(pick_simulator)
+            echo "::warning::当前 Xcode 没有 iOS 模拟器 destination，逐版本重试"
+            for c in /Applications/Xcode.app /Applications/Xcode_*.app; do
+              [ -d "$c" ] || continue
+              sudo xcode-select -s "$c" 2>/dev/null || continue
+              VER=$(xcodebuild -version 2>/dev/null | head -n1)
+              echo "--- 尝试 $c ($VER)"
+              UDID="$(probe || true)"
+              if [ -n "$UDID" ]; then
+                echo "$VER" > xcode-version.txt
+                echo "::notice::改用 $VER（$c）"
+                break
+              fi
+            done
           fi
           if [ -z "$UDID" ]; then
-            echo "::error::换默认 Xcode 后仍然没有 iOS 模拟器 destination"
+            echo "::error::所有 Xcode 都没有 iOS 模拟器 destination"
             cat destinations.txt
+            echo "--- runtimes ---"; xcrun simctl list runtimes || true
+            echo "--- devices ---"; xcrun simctl list devices available || true
             exit 1
           fi
           echo "simulator=platform=iOS Simulator,id=$UDID" >> "$GITHUB_OUTPUT"
@@ -284,6 +353,8 @@ jobs:
             xcode-version.txt
             swift-version.txt
             ios-sdks.txt
+            sim-runtimes.txt
+            sim-devices.txt
             destinations.txt
             build-settings.txt
             build-settings-raw.txt
