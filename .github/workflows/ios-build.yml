@@ -131,17 +131,30 @@ jobs:
       - name: Pick destinations
         # 必须用当前 Xcode 的 `-showdestinations`：simctl 列出的 runtime 可能属于别的 Xcode 版本，
         # 拿它的 UDID 会让 xcodebuild 报 “Unable to find a destination matching…”。
+        # runner 镜像里某些 Xcode（如 16.2）会出现 “iOS 18.2 is not installed” 导致没有任何可用
+        # destination，这里回退到 runner 默认 Xcode 再试一次。
         id: dest
         run: |
           set -uo pipefail
           echo "device=generic/platform=iOS" >> "$GITHUB_OUTPUT"
-          xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showdestinations \
-            > destinations.txt 2>&1 || true
-          grep -E 'platform:iOS Simulator' destinations.txt || true
-          UDID=$(grep -E 'platform:iOS Simulator' destinations.txt \
-            | sed -n 's/.*id:\([0-9A-Fa-f-]*\).*/\1/p' | head -n1)
+
+          pick_simulator() {
+            xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showdestinations \
+              > destinations.txt 2>&1 || true
+            grep -E 'platform:iOS Simulator' destinations.txt || true
+            grep -E 'platform:iOS Simulator' destinations.txt \
+              | sed -n 's/.*id:\([0-9A-Fa-f-]*\).*/\1/p' | head -n1
+          }
+
+          UDID=$(pick_simulator)
           if [ -z "$UDID" ]; then
-            echo "::error::当前 Xcode 没有可用的 iOS 模拟器 destination"
+            echo "::warning::当前 Xcode 没有可用 iOS 模拟器 destination，回退到 runner 默认 Xcode"
+            sudo xcode-select -s /Applications/Xcode.app 2>/dev/null || sudo xcode-select -r
+            xcodebuild -version | tee -a xcode-version.txt
+            UDID=$(pick_simulator)
+          fi
+          if [ -z "$UDID" ]; then
+            echo "::error::换默认 Xcode 后仍然没有 iOS 模拟器 destination"
             cat destinations.txt
             exit 1
           fi
