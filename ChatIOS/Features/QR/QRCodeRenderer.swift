@@ -39,11 +39,31 @@ enum QRCodeRenderer {
 }
 
 /// 保存图片到系统相册（权限描述见 Info.plist 的 `NSPhotoLibraryAddUsageDescription`）。
-enum PhotoSaver {
+///
+/// 用 target/selector 方式拿真实结果，而不是“点了就当成功”：用户在系统弹窗里拒绝相册权限时
+/// 会走到 `error != nil`，界面就能如实提示失败。
+final class PhotoSaver: NSObject {
+    static let shared = PhotoSaver()
+
+    private var completion: ((Bool) -> Void)?
+
     static func save(_ image: UIImage, completion: @escaping (Bool) -> Void) {
-        UIImageWriteToSavedPhotosAlbum(image, nil, nil, nil)
-        // UIImageWriteToSavedPhotosAlbum 没有回调时无法得知结果；这里按“先乐观提示”处理，
-        // 真正的失败（例如用户拒绝权限）会在系统弹窗里体现。
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { completion(true) }
+        shared.save(image, completion: completion)
+    }
+
+    private func save(_ image: UIImage, completion: @escaping (Bool) -> Void) {
+        self.completion = completion
+        UIImageWriteToSavedPhotosAlbum(image, self,
+                                       #selector(saved(_:didFinishSavingWithError:contextInfo:)),
+                                       nil)
+    }
+
+    @objc private func saved(_ image: UIImage,
+                             didFinishSavingWithError error: Error?,
+                             contextInfo: UnsafeRawPointer) {
+        let ok = (error == nil)
+        let callback = completion
+        completion = nil
+        callback?(ok)
     }
 }

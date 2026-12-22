@@ -82,7 +82,8 @@ final class AIMUnavailableBackend: AIMBackend, @unchecked Sendable {
         throw fail("邀请列表")
     }
 
-    func startCall(calleeID: String, video: Bool) async throws -> CallSnapshot { throw fail("发起通话") }    func acceptCall(callID: String) async throws -> CallSnapshot { throw fail("接听") }
+    func startCall(calleeID: String, video: Bool) async throws -> CallSnapshot { throw fail("发起通话") }
+    func acceptCall(callID: String) async throws -> CallSnapshot { throw fail("接听") }
     func rejectCall(callID: String, reason: String) async throws -> CallSnapshot { throw fail("拒接") }
     func cancelCall(callID: String) async throws -> CallSnapshot { throw fail("取消通话") }
     func endCall(callID: String, reason: String) async throws -> CallSnapshot { throw fail("挂断") }
