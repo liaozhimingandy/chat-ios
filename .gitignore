@@ -26,8 +26,11 @@ Package.resolved.bak
 ExportOptions.plist
 build-signing.keychain-db
 
-# 依赖产物：AIMCore.xcframework 必须入库（CI 靠它链接 SDK），
-# 但原始分发包与解包临时目录不入库（二进制体积大，且当前分发包不可用，见 sdk/VENDORED.md）
+# 依赖产物：sdk/ 是 aim-sdk-core 的官方 iOS 发布包原样副本（含 AIMCore.xcframework），必须入库，
+# CI 与本地都靠它链接，App 构建不再编译 Go Core。见 sdk/VENDORED.md。
+# 只有临时下载/解包目录与原始压缩包不入库。
 sdk/*.zip
+sdk/_dl/
 sdk/_unpack/
+sdk/_probe*/
 Vendor/AIMCore/*.a

@@ -37,8 +37,8 @@ brew install xcodegen
 ./scripts/generate-project.sh
 open ChatIOS.xcodeproj
 
-# 2) 链接 AIM SDK（需要先把有效的 AIMCore.xcframework 放进 sdk/）
-python3 scripts/verify-sdk-artifact.py sdk/AIMCore.xcframework   # 先校验
+# 2) 链接 AIM SDK（sdk/ 里已放好官方发布包）
+python3 scripts/inspect-sdk.py sdk                                # 先看状态/版本，确认能链接
 ./scripts/generate-project.sh --with-sdk
 ```
 
@@ -46,14 +46,19 @@ python3 scripts/verify-sdk-artifact.py sdk/AIMCore.xcframework   # 先校验
 
 ### AIM SDK 二进制
 
-`sdk/` 是一个 SwiftPM 包：Swift 门面（vendored，来自上游 commit `d36266c`）+
-`AIMCore.xcframework`（**需要由 macOS 产出**，当前仓库里没有）。
+`sdk/` 是 **`aim-sdk-core` 的官方 iOS 发布包原样副本**（不手改）：SwiftPM `Package.swift` +
+`Sources/CAIM`（C 头模块）+ `Sources/AIMSDK`（Swift 门面）+ `AIMCore.xcframework`（预编译静态库，
+device arm64 + simulator arm64/x86_64）+ `build-info.json` / `SHA256SUMS`。
 
-`scripts/verify-sdk-artifact.py` 会检查 XCFramework 每个切片的平台（必须是 iOS/iOS-Simulator）、
-架构和最低系统版本；只有校验通过才会带 SDK 编译。
+App 侧只链接预编译产物，**构建 App 不需要 Go / cgo，也不会重新编译 Go Core**。
+当前版本与提交记录在 `sdk/build-info.json`；来源、校验方式与升级步骤见 `sdk/VENDORED.md`。
 
-> 注意：2026-12-21 分发的 `aim-sdk-ios-dylib.zip` 是 **macOS arm64 动态库**（`LC_BUILD_VERSION.platform=1`），
-> iOS 无法链接，不能用它拼 XCFramework。正确构建方式见 `sdk/VENDORED.md`。
+校验分两层，都随包提供：
+
+```bash
+python3 scripts/inspect-sdk.py sdk                              # 状态归类：full / device / none / invalid
+python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0   # 官方校验器（平台/架构/minos）
+```
 
 ## CI（GitHub Actions）
 
@@ -61,7 +66,7 @@ python3 scripts/verify-sdk-artifact.py sdk/AIMCore.xcframework   # 先校验
 
 | Job | 触发 | 内容 |
 | --- | --- | --- |
-| `verify-sdk` | push / PR / 手动 | 用 `scripts/verify-sdk-artifact.py` 校验 `sdk/AIMCore.xcframework` 的切片平台/架构/最低系统，输出 `none`/`device`/`full` |
+| `verify-sdk` | push / PR / 手动 | 用 `scripts/inspect-sdk.py`（内部调用发布包自带 `sdk/verify-artifact.py`）校验 `sdk/AIMCore.xcframework` 的切片平台/架构/最低系统，输出 `none`/`device`/`full` 与 SDK 版本 |
 | `build` | push / PR / 手动 | 选择 Xcode、XcodeGen 生成工程、解析 SwiftPM 依赖、Debug 编译、单元测试（`.xcresult`）、Release 编译、未签名 `.xcarchive`、产物上传 |
 | `signed-ipa` | push / PR / 手动 | 仅当配置签名 Secrets 时导入证书、签名归档、导出 IPA（产出明确标为 IPA，不和无签名归档混谈） |
 

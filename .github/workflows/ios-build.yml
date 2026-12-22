@@ -33,24 +33,33 @@ jobs:
     timeout-minutes: 10
     outputs:
       state: ${{ steps.check.outputs.state }}
+      sdk_version: ${{ steps.check.outputs.sdk_version }}
     steps:
       - uses: actions/checkout@v4
 
-      - name: Inspect xcframework
+      - name: Inspect SDK package
         id: check
         run: |
           set -uo pipefail
-          REPORT=$(python3 scripts/verify-sdk-artifact.py sdk/AIMCore.xcframework || true)
+          echo "--- sdk/build-info.json ---"
+          cat sdk/build-info.json || echo "(missing)"
+          echo "--- sdk/verify-artifact.py（发布包自带校验器）---"
+          python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0 || true
+
+          REPORT=$(python3 scripts/inspect-sdk.py sdk || true)
+          echo "--- scripts/inspect-sdk.py ---"
           echo "$REPORT"
           STATE=$(echo "$REPORT" | python3 -c "import json,sys; print(json.load(sys.stdin).get('state','invalid'))" 2>/dev/null || echo invalid)
+          VERSION=$(echo "$REPORT" | python3 -c "import json,sys; print(json.load(sys.stdin).get('version') or '-')" 2>/dev/null || echo -)
           if [ "${{ inputs.force_sdk_free }}" = "true" ]; then
             STATE="none"
             echo "::notice::手动选择跳过 SDK"
           fi
           echo "state=$STATE" >> "$GITHUB_OUTPUT"
+          echo "sdk_version=$VERSION" >> "$GITHUB_OUTPUT"
           case "$STATE" in
-            full)   echo "::notice::SDK 可用（device + simulator），带 SDK 编译并跑测试" ;;
-            device) echo "::warning::SDK 只有 device 切片：带 SDK 编译用真机目标，单元测试退回不链接 SDK" ;;
+            full)   echo "::notice::SDK 可用（device + simulator，$VERSION），带 SDK 编译并跑测试" ;;
+            device) echo "::warning::SDK 只有 device 切片（$VERSION）：带 SDK 编译用真机目标，单元测试退回不链接 SDK" ;;
             none)   echo "::warning::未发现可用的 AIMCore.xcframework，本次不链接 AIM SDK（App 会显式提示 IM 能力未就绪）" ;;
             *)      echo "::error::AIMCore.xcframework 存在但校验失败，见上方报告" ;;
           esac
@@ -259,7 +268,7 @@ jobs:
             echo "| Xcode | ${{ steps.toolchain.outputs.xcode }} |"
             echo "| Swift | ${{ steps.toolchain.outputs.swift }} |"
             echo "| 工程 spec | ${{ steps.plan.outputs.spec }} |"
-            echo "| AIM SDK 状态 | ${{ needs.verify-sdk.outputs.state }} |"
+            echo "| AIM SDK 状态 | ${{ needs.verify-sdk.outputs.state }} (${{ needs.verify-sdk.outputs.sdk_version }}) |"
             echo "| Debug | $(grep -c 'BUILD SUCCEEDED' build-debug.log 2>/dev/null || echo 0) |"
             echo "| 单测 | $(grep -c 'TEST SUCCEEDED' test.log 2>/dev/null || echo 0) |"
             echo "| Release | $(grep -c 'BUILD SUCCEEDED' build-release.log 2>/dev/null || echo 0) |"

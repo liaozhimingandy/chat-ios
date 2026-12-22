@@ -21,10 +21,8 @@ public final class AIMMediaEngine: NSObject, @unchecked Sendable {
     private var lkRoom: Room?
     #endif
 
-    /// PATCH-01（本仓库 vendored 副本相对上游 d36266c 的唯一功能改动）：
-    /// 上游 `AIMMediaEngine` 没有 public 初始化器，调用方无法创建引擎并 `setMediaEngine`，
-    /// 导致 LiveKit 媒体平面永远无法挂载。这里补一个公开的默认初始化器。
-    /// 见 sdk/VENDORED.md 与 docs/sdk-gaps.md 的 SDK-GAP-01。
+    /// App 侧必须能自行创建引擎实例再交给 `AIMClient.setMediaEngine(_:)`；
+    /// NSObject 在 Swift 里若不显式声明 init，跨模块调用方无法构造。
     public override init() {
         super.init()
     }

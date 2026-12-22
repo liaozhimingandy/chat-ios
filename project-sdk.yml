@@ -1,12 +1,12 @@
 name: ChatIOS
 # 与 project.yml 的唯一差别：
-#   1) 多一个本地 SwiftPM 依赖 `sdk/`（AIMSDK：Go Core binaryTarget + Swift 门面）
+#   1) 多一个本地 SwiftPM 依赖 `sdk/`（aim-sdk-core 的官方 iOS 发布包：AIMCore.xcframework + Swift 门面）
 #   2) 多一个 LiveKit 依赖（App 自身要渲染视频，必须直接依赖，不能只靠传递依赖）
 #   3) 预处理器标记 AIM_SDK_LINKED（仅用于文案与自检，业务代码用 canImport(AIMSDK) 判断）
 # 生成命令：
 #   xcodegen generate --spec project-sdk.yml
-# 前置条件：sdk/AIMCore.xcframework 存在且通过 scripts/verify-sdk-artifact.py 校验。
-# 缺失时不使用本 spec —— 直接失败比“链接到无效二进制”更好。
+# 前置条件：sdk/ 里的发布包完整（python3 scripts/inspect-sdk.py sdk 输出 full 或 device）。
+# 不可用时不要用本 spec —— 直接失败比“链接到无效二进制”更好。版本与来源见 sdk/VENDORED.md。
 options:
   bundleIdPrefix: com.alsoapp
   deploymentTarget:
@@ -22,7 +22,8 @@ packages:
   AIMSDK:
     path: sdk
   LiveKit:
-    url: https://github.com/livekit/client-sdk-swift
+    # URL 必须与 sdk/Package.swift 里的依赖写法一致（含 .git），否则 SwiftPM 可能解析成两个包
+    url: https://github.com/livekit/client-sdk-swift.git
     exactVersion: 2.9.0
 
 settings:

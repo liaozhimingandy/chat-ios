@@ -19,15 +19,28 @@ if ! command -v xcodegen >/dev/null 2>&1; then
 fi
 
 if [[ "$WITH_SDK" == "1" ]]; then
-  if ! python3 scripts/verify-sdk-artifact.py sdk/AIMCore.xcframework; then
+  REPORT_FILE="$(mktemp)"
+  trap 'rm -f "$REPORT_FILE"' EXIT
+  if ! python3 scripts/inspect-sdk.py sdk > "$REPORT_FILE"; then
+    cat "$REPORT_FILE" >&2
     cat >&2 <<'EOF'
-sdk/AIMCore.xcframework 缺失或校验失败，拒绝生成链接 SDK 的工程。
-请先放入由 macOS 产出的有效 XCFramework（至少含 iOS device 切片；要跑模拟器测试还需 simulator 切片）。
-构建方法见 sdk/VENDORED.md。
+
+sdk/AIMCore.xcframework 存在但校验不通过（平台/架构/最低系统不对，或包结构损坏）。
+拒绝生成链接 SDK 的工程 —— 链接一个无效二进制比构建失败更难排查。
+先跑 `python3 scripts/inspect-sdk.py sdk` 看具体问题，再按 sdk/VENDORED.md 的“升级 SDK”步骤换包。
 EOF
     exit 2
   fi
-  echo "使用 SDK 工程（sdk/AIMCore.xcframework）"
+  cat "$REPORT_FILE"
+  STATE="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["state"])' "$REPORT_FILE")"
+  if [[ "$STATE" == "none" ]]; then
+    cat >&2 <<'EOF'
+sdk/AIMCore.xcframework 不存在，拒绝生成链接 SDK 的工程。
+请把 aim-sdk-core 的 iOS 发布包解压到 sdk/（见 sdk/VENDORED.md）。
+EOF
+    exit 2
+  fi
+  echo "使用 SDK 工程（state=${STATE}）"
   xcodegen generate --spec project-sdk.yml
 else
   echo "使用基础工程（不链接 AIM SDK）"

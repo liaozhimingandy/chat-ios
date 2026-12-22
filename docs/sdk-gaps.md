@@ -7,19 +7,17 @@
 
 ---
 
-## SDK-GAP-01（已在本仓库修复）`AIMMediaEngine` 没有 public init —— LiveKit 媒体平面无法挂载
+## SDK-GAP-01（已解决：上游已合并）`AIMMediaEngine` 没有 public init —— LiveKit 媒体平面无法挂载
 
 - 现象：`AIMSDK` 里 `public final class AIMMediaEngine: NSObject` 只有内部默认 init，
   调用侧无法 `AIMMediaEngine()`；而 `AIMClient.setMediaEngine(_:)` 的参数类型就是它。
   SDK 内部也没有任何地方创建该引擎。
 - 影响：`rtc.startCall` 等信令可用，但媒体（麦克风采集、摄像头、远端渲染、音频路由）无法接通。
-- **本仓库的处理（PATCH-01）**：`sdk/` 是上游 `platforms/ios` 的 vendored 副本（基线 `d36266c`），
-  在 `AIMMediaEngine` 上增加了 `public override init() { super.init() }`，并在
-  `ChatIOS/SDK/AIMSDKBackend.swift` 里真正创建引擎并 `setMediaEngine`。
-  父类 `NSObject`、`@unchecked Sendable`、全部存储属性都有默认值，所以 `override init` 安全；
-  `AIMCore.setMediaEngine` 会负责注入 `coreHandle` 并注册命令回调，生命周期随 `AIMClient.close()` 释放。
-- 仍需上游合并的补丁与兼容性分析：见 `sdk/VENDORED.md`。上游合并后可以删掉 vendored 副本。
-- 未验证：真实设备上的媒体通路（需要真机 + 有效 iOS 二进制）。
+- 现状：上游 `aim-sdk-core` 已加 `public override init()`（`sdk/Sources/AIMSDK/AIMMediaEngine.swift`），
+  本仓库不再打本地补丁；`ChatIOS/SDK/AIMSDKBackend.swift` 负责创建引擎并 `setMediaEngine`。
+  父类 `NSObject`、`@unchecked Sendable`、全部存储属性都有默认值，`override init` 安全；
+  `AIMCore.setMediaEngine` 会注入 `coreHandle` 并注册命令回调，生命周期随 `AIMClient.close()` 释放。
+- 未验证：真实设备上的媒体通路（需要真机 + 签名后的 IPA）。
 
 ## SDK-GAP-02（P1）消息转发 / 合并转发缺少接口
 
@@ -73,19 +71,18 @@
   CallKit 侧的音频路由切换只能依赖系统行为。
 - 建议：导出 `media.audioSessionChanged` 事件。
 
-## SDK-GAP-11（已在本仓库修复）iOS 包分发方式需调整为 XCFramework
+## SDK-GAP-11（已解决，2026-12-22）iOS 包分发方式需调整为 XCFramework
 
-- 上游 `platforms/ios/Package.swift` 用 `linkerSettings: .unsafeFlags(["-L", <绝对路径>/build/ios", "-laim_sdk"])`：
-  SwiftPM 不允许远程依赖使用 `unsafeFlags`，绝对路径也不可移植。
-- **本仓库处理**：`sdk/Package.swift` 用
-  `.binaryTarget(name: "AIMCore", path: "AIMCore.xcframework")` 取代 unsafeFlags；
-  `sdk/Sources/CAIM/module.modulemap` 去掉 `link "aim_sdk"`（链接交给 binaryTarget）。
-- 仍需上游提供：一个稳定的 XCFramework 发布（见 GAP-12）。
+- 原状：上游 `platforms/ios/Package.swift` 用 `linkerSettings: .unsafeFlags(["-L", <绝对路径>/build/ios", "-laim_sdk"])`，
+  SwiftPM 不允许远程依赖使用 `unsafeFlags`，绝对路径也不可移植；也没有预编译产物，App 构建要自己编 Go。
+- 现状：上游 CI 直接产出发布包（`Package.swift` 用 `.binaryTarget(name: "AIMCore", path: "AIMCore.xcframework")`，
+  `module.modulemap` 不含 `link "aim_sdk"`），本仓库 `sdk/` 原样使用该包，App 侧不再编译 Go Core。
+  上游改动见 `sdk/VENDORED.md` 的来源表。
 
-## SDK-GAP-12（阻塞）iOS 二进制产物本身不合法
+## SDK-GAP-12（已解决，2026-12-22）iOS 二进制产物本身不合法
 
 - 期望：可用 `libaim_sdk.a`（静态）或 XCFramework，含 iOS device 切片。
-- 实际（`sdk/aim-sdk-ios-dylib.zip`，由 SDK 仓库 workflow run `50850383991` 产出，commit `d36266c`）：
+- 原状（`aim-sdk-ios-dylib.zip`，SDK 仓库 workflow run `50850383991`，commit `d36266c`）：
 
   | 检查 | 期望 | 实测 |
   | --- | --- | --- |
@@ -97,9 +94,11 @@
 
   成因：cgo 交叉编译时 `CGO_CFLAGS/CGO_LDFLAGS` 只给了 `-isysroot` 和 `-arch`，没有 `-target`，
   clang 按宿主 macOS 目标链接，于是产物是"拿 iOS SDK 头文件编出来的 macOS 动态库"。
-  `python3 scripts/verify-sdk-artifact.py --dylib <file>` 会直接判为不可用（退出码 3）。
-- 影响：iOS App 无法链接该 dylib；CI 目前只能走不链接 SDK 的构建路径。
-- 正确构建命令（务必带 `-target`，且用 `c-archive` 静态库）见 `sdk/VENDORED.md`。
+- 现状：SDK 仓库已改为按切片显式 `-target <arch>-apple-ios16.0[-simulator]` + `-buildmode=c-archive`
+  构建，并产出官方发布包（`aim-sdk-ios-<version>.zip`，内含 `AIMCore.xcframework`、
+  `Package.swift`、`Sources/`、`build-info.json`、`SHA256SUMS`、官方校验器）。
+  本仓库 `sdk/` 就是该发布包的原样副本，不再手改源码、不再需要 App 侧编译 Go Core。
+  校验入口：`python3 scripts/inspect-sdk.py sdk`（内部调用 `sdk/verify-artifact.py`）。
 
 ---
 

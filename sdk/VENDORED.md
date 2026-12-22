@@ -1,96 +1,84 @@
-# Vendored: AIM iOS SDK 封装（sdk/）
+# sdk/：AIM iOS SDK 官方发布包（原样副本）
 
-本目录是 **`aim-sdk-core` 的 iOS 平台封装在本仓库内的副本**，目的是：
-把上游 `unsafeFlags` + 绝对路径的链接方式换成 `binaryTarget`，让工程可以在任意机器/CI 上解析依赖，
-并对 `AIMMediaEngine` 做一处最小修复（上游未提供公开初始化器）。
+本目录是 `aim-sdk-core` 的 **iOS 发布包原样副本**。App 侧只链接预编译产物，
+**构建本工程不需要 Go / cgo / 交叉编译脚本，也不会重新编译 Go Core**。
 
 ## 来源
 
 | 项 | 值 |
 | --- | --- |
 | 上游仓库 | `git@github.com:liaozhimingandy/aim-sdk-core.git` |
-| 上游路径 | `platforms/ios/` |
-| 基线 commit | `d36266c8f09cdf7d14b71c82ee721a42fa745fa1`（`main`，见 sdk 产物的 `build-info.json`） |
-| 复制日期 | 2026-12-22 |
-| 复制范围 | `Sources/AIMSDK/*.swift`、`Sources/CAIM/{module.modulemap,include/aim_unified.h}` |
+| 版本 | `sha-fe2edc`（`sdk/build-info.json` 为准） |
+| 上游 commit | `fe2edc4ab2899832414210057393aeb78e6aeeb7`（`main`） |
+| CI 运行 | workflow run `50977181025`（`ios` job，构建 + 校验 + dist 包编译自检 + 上游 macOS 单测 全绿） |
+| artifact | `aim-sdk-ios-xcframework` → `aim-sdk-ios-sha-fe2edc.zip`，sha256 `141ff5a9cab05dc42e3c257b38585b65ca9789f7cb33b5eedb4f77b530e8b007` |
+| 放入日期 | 2026-12-22 |
 
-## 相对上游的改动
+## 目录内容
 
-1. **`Package.swift` 重写**：`binaryTarget(name: "AIMCore", path: "AIMCore.xcframework")` 取代
-   `.unsafeFlags(["-L", <绝对路径>/build/ios, "-laim_sdk", ...])`；平台提升到 `.iOS(.v16)`。
-2. **`Sources/CAIM/module.modulemap` 去掉 `link "aim_sdk"`**：链接由 `binaryTarget` 负责，
-   避免 autolink 在找不到 `-laim_sdk` 搜索路径时失败。
-3. **`Sources/AIMSDK/AIMMediaEngine.swift` 增加 `public override init()`**（PATCH-01）。
-   上游该类没有公开初始化器，`AIMClient.setMediaEngine(_:)` 也没有内部创建路径，
-   于是调用方永远无法把 LiveKit 引擎挂到 Core 上 —— 这是 SDK-GAP-01 的根因。
-
-除上述三点外，Swift 源码与上游逐字一致。
-
-## 上游建议同步的补丁
-
-```swift
-// platforms/ios/Sources/AIMSDK/AIMMediaEngine.swift
-public final class AIMMediaEngine: NSObject, @unchecked Sendable {
-    ...
-    public override init() { super.init() }
-}
+```
+sdk/
+  Package.swift                 SwiftPM 清单：binaryTarget(AIMCore) + CAIM + AIMSDK，iOS 16+，LiveKit 2.9.0
+  AIMCore.xcframework/          Go Core 的 C ABI 静态库（-buildmode=c-archive）
+    ios-arm64/                  device：arm64 / platform=iOS / minos 16.0
+    ios-arm64-simulator/        simulator：arm64 / platform=iOS-Simulator / minos 16.0
+  Sources/CAIM/                 C 头（aim_unified.h）+ module.modulemap（不含 link 指令）
+  Sources/AIMSDK/               Swift 门面：AIMClient / IM / RTC / Group / Event / Lifecycle
+  build-info.json               版本、commit、切片、构建环境
+  SHA256SUMS                    其余所有文件的 sha256（除自身与本文件，裁剪后重算）
+  verify-artifact.py            官方校验器（能解析 ar / fat / Mach-O / XCFramework）
+  README.md                     发布包自带的 SDK 使用说明
+  VENDORED.md                   本文件：来源、改动、升级流程
 ```
 
-兼容性：纯 Swift 增量，不触碰 Go Core、C ABI、事件协议与 Android 实现；
-已有调用方（目前没有）不受影响。上游合并后可直接删除本仓库的 vendored 副本，
-改用 `.package(url: "<sdk-repo>", ...)` + `binaryTarget` 的正式包。
+工程侧引用方式（`project-sdk.yml`）：
 
-## 二进制：`AIMCore.xcframework`
+```yaml
+packages:
+  AIMSDK:
+    path: sdk            # 本地包，不触发 Go 编译
+```
 
-**当前仓库内没有这个文件**，因为拿到的产物不可用（详见 `docs/sdk-gaps.md` 的 SDK-GAP-12）：
+## 相对官方产物的一处本地改动
 
-| 检查项 | 期望 | 实际（`sdk/aim-sdk-ios-dylib.zip`，`libaim_sdk.dylib`） |
-| --- | --- | --- |
-| 文件类型 | iOS 库 | MH_DYLIB（动态库） |
-| `LC_BUILD_VERSION.platform` | 2（iOS） | **1（macOS）** |
-| 架构 | arm64（device）+ arm64/x86_64（simulator） | 仅 arm64（device） |
-| 最低系统 | ≥ 16.0 | 11.0（macOS 默认） |
-| 导出符号 | `aim_unified_*` | ✅ 存在 |
+**模拟器切片只保留 arm64**（目录 `ios-arm64-simulator`，官方原名 `ios-arm64_x86_64-simulator`）：
 
-platform=1 说明这次是 `CGO_CFLAGS` 只给了 `-isysroot`/`-arch` 而没给 `-target`，
-clang 按宿主 macOS 目标链接，产物是"用 iOS SDK 头文件编译出来的 macOS arm64 动态库"，
-iOS App 无法链接/加载。**不能用它拼 XCFramework**（等于把无效产物伪装成有效产物）。
+- 原因：官方 fat 模拟器切片 `libaim_sdk.a` 为 105,912,040 B（101.0 MiB），
+  超过 GitHub 单文件 100 MiB 上限，无法提交进本仓库。
+- 做法：从官方 fat 归档中取出 arm64 成员的**原始字节**（等价 `lipo -thin arm64`），未重新编译、
+  未改动符号；`Info.plist` 的 `SupportedArchitectures` 同步为 `["arm64"]`，`build-info.json`
+  追加 `local_modifications`，`SHA256SUMS` 按裁剪后文件重算。
+- 影响：**Apple Silicon Mac 的模拟器完全可用**；Intel Mac 的 x86_64 模拟器不支持
+  （真机 arm64 不受影响）。需要 x86_64 模拟器时，用官方完整 zip 里的
+  `aim-sdk-ios-sha-fe2edc.zip` 替换整个 `AIMCore.xcframework`，并接受它无法入库（改用 Git LFS 或本地保留）。
+- 后续：SDK 仓库自 `87b1e0f` 起默认给静态库加 `-ldflags=-s -w`，官方 fat 切片会显著缩小，
+  新的发布包可以直接原样入库、无需再做这处裁剪。
 
-### 产出可用 XCFramework 的正确做法（在 SDK 仓库的 CI 上执行）
+除此之外，`Package.swift`、`Sources/`、`AIMCore.xcframework`（device 切片）与官方 zip 逐字节一致。
+
+> 历史：早前本目录是"手工 vendored + 本地打补丁"的形态（重写 `Package.swift` 去掉
+> `unsafeFlags`、改 `module.modulemap`、给 `AIMMediaEngine` 补 `public override init()`）。
+> 这些改动已进入上游 SDK（`fe2edc4` 已含公开初始化器），因此现在不再需要任何本地补丁。
+
+## 校验
 
 ```bash
-SDK=$(xcrun --sdk iphoneos --show-sdk-path)
-SIM=$(xcrun --sdk iphonesimulator --show-sdk-path)
-CGO_ENABLED=1 GOOS=ios GOARCH=arm64 \
-  CGO_CFLAGS="-target arm64-apple-ios16.0 -isysroot $SDK -arch arm64" \
-  CGO_LDFLAGS="-target arm64-apple-ios16.0 -isysroot $SDK -arch arm64" \
-  go build -buildmode=c-archive -o build/ios/libaim_sdk.a ./capi
-
-CGO_ENABLED=1 GOOS=ios GOARCH=arm64 \
-  CGO_CFLAGS="-target arm64-apple-ios16.0-simulator -isysroot $SIM -arch arm64" \
-  CGO_LDFLAGS="-target arm64-apple-ios16.0-simulator -isysroot $SIM -arch arm64" \
-  go build -buildmode=c-archive -o build/ios-sim/libaim_sdk.a ./capi
-
-xcodebuild -create-xcframework \
-  -library build/ios/libaim_sdk.a     -headers build/ios/libaim_sdk.h \
-  -library build/ios-sim/libaim_sdk.a -headers build/ios-sim/libaim_sdk.h \
-  -output AIMCore.xcframework
+python3 scripts/inspect-sdk.py sdk                                        # 状态归类，输出 full/device/none/invalid
+python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0     # 官方校验器，逐个切片打平台/架构/minos
 ```
 
-要点：`-target` 必须显式给出（这是本次产物变成 macOS 库的直接原因）；用
-`c-archive`（静态库）而不是 `c-shared`，避免 App 里嵌动态库、也避免 App Store 拒绝。
+`inspect-sdk.py` 是 CI 与 `generate-project.sh --with-sdk` 的共同入口：`invalid` 时拒绝链接
+（链接一个平台不对的二进制，报错会出现在很远的地方，很难查）。
 
-生成后放到 `sdk/AIMCore.xcframework`，然后运行：
+## 升级 SDK
 
-```bash
-python3 scripts/verify-sdk-artifact.py sdk/AIMCore.xcframework
-```
+1. 上游 CI 产出新的 `aim-sdk-ios-<version>.zip`（artifact 名 `aim-sdk-ios-xcframework`），下载并核对 `.zip.sha256`；
+2. 解压出 `aim-sdk-ios-<version>/`，整体覆盖本目录（保留 `VENDORED.md`）；
+3. 若新包的模拟器切片仍是 x86_64+arm64 fat 且超过 100 MiB，按上面「本地改动」重复裁剪，
+   并把这次的裁剪记录补到本文件；
+4. `python3 scripts/inspect-sdk.py sdk` 必须是 `full`；
+5. 提交后看 CI 的 `verify-sdk` job 与 `build` job（Debug / 单测 / Release / 归档）。
+6. 更新本文件的来源表（版本、commit、run id、zip sha256）。
 
-脚本会校验切片平台/架构/最低系统版本，只有通过校验才会被 CI 用于链接。
-
-## 更新流程（上游有新 commit 时）
-
-1. 在 SDK 仓库 checkout 新 commit，记录 hash；
-2. 覆盖 `sdk/Sources/AIMSDK/*.swift` 与 `sdk/Sources/CAIM/**`；
-3. 重新打 PATCH-01（若上游已合并则跳过），更新本文件里的基线 commit；
-4. 用新版 `AIMCore.xcframework` 跑 `scripts/verify-sdk-artifact.py` 与 CI。
+不要手改 `sdk/Sources/**` 或 `AIMCore.xcframework`：本地补丁会在下次升级时静默丢失。
+需要的改动请提到 `aim-sdk-core` 上游，由上游 CI 产出新包。

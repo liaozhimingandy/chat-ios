@@ -1,0 +1,23 @@
+{
+  "project": "aim-core-sdk",
+  "version": "sha-fe2edc",
+  "artifact": "AIMCore.xcframework (static library, go -buildmode=c-archive)",
+  "platform": "ios",
+  "minos": "16.0",
+  "slices": [
+    "ios-arm64",
+    "ios-arm64-simulator"
+  ],
+  "integration": "SwiftPM binaryTarget / vendored XCFramework",
+  "git_commit": "fe2edc4ab2899832414210057393aeb78e6aeeb7",
+  "git_commit_short": "fe2edc",
+  "branch": "main",
+  "go_version": "go1.27.5",
+  "build_time": "2026-12-22T05:03:03Z",
+  "workflow_run_id": "50977181025",
+  "local_modifications": [
+    "模拟器切片由 ios-arm64_x86_64-simulator(fat) 换成 ios-arm64-simulator(arm64)：官方 fat 归档 105,912,040 B 超过 GitHub 单文件 100 MiB 上限，无法入库；此处取的是官方归档里 arm64 成员的原始字节（等价 lipo -thin arm64），未重新编译。",
+    "因此本包不支持 x86_64（Intel Mac）模拟器；需要时用官方 fat 归档或走 Rosetta 之外的 arm64 机器。",
+    "SHA256SUMS 已按裁剪后的文件重算。"
+  ]
+}
