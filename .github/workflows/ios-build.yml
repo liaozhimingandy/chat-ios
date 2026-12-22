@@ -83,7 +83,7 @@ jobs:
       - name: Select Xcode
         id: toolchain
         run: |
-          set -euo pipefail
+          set -uo pipefail
           ls -1 /Applications | grep -E '^Xcode' || true
           candidate="/Applications/Xcode_${XCODE_VERSION}.app"
           if [ -d "$candidate" ]; then
@@ -91,7 +91,14 @@ jobs:
           else
             echo "::warning::未找到 Xcode ${XCODE_VERSION}，使用 runner 默认版本"
           fi
+          # runner 镜像里某些 Xcode 版本没有自带 iOS 平台（-showsdks 里没有 iphoneos），
+          # 那样连真机/模拟器 destination 都解析不了，必须回退到默认 Xcode。
+          if ! xcodebuild -showsdks 2>/dev/null | grep -q 'iphoneos'; then
+            echo "::warning::当前 Xcode 缺 iOS 平台，回退到 runner 默认 Xcode"
+            sudo xcode-select -s /Applications/Xcode.app 2>/dev/null || sudo xcode-select -r
+          fi
           xcodebuild -version | tee xcode-version.txt
+          xcodebuild -showsdks 2>/dev/null | grep -E 'iphoneos|iphonesimulator' | tee ios-sdks.txt || true
           swift --version | tee swift-version.txt
           echo "xcode=$(head -n1 xcode-version.txt)" >> "$GITHUB_OUTPUT"
           echo "swift=$(head -n1 swift-version.txt)" >> "$GITHUB_OUTPUT"
@@ -102,16 +109,11 @@ jobs:
           command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
           xcodegen --version
 
-      - name: Decide spec & destinations
+      - name: Decide spec
         id: plan
         run: |
           set -euo pipefail
           STATE="${{ needs.verify-sdk.outputs.state }}"
-          UDID=$(xcrun simctl list devices available -j \
-            | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; c=[dev for rt,devs in d.items() if 'iOS' in rt for dev in devs if dev.get('isAvailable') and dev['name'].startswith('iPhone')]; c.sort(key=lambda x: [int(p) if p.isdigit() else 0 for p in x.get('runtime','').replace('iOS-','').split('-')], reverse=True); print(c[0]['udid'] if c else '')")
-          if [ -z "$UDID" ]; then echo "::error::没有可用的 iPhone 模拟器"; exit 1; fi
-          echo "simulator=platform=iOS Simulator,id=$UDID" >> "$GITHUB_OUTPUT"
-          echo "device=generic/platform=iOS" >> "$GITHUB_OUTPUT"
           if [ "$STATE" = "none" ] || [ "$STATE" = "invalid" ]; then
             echo "spec=project.yml" >> "$GITHUB_OUTPUT"
             echo "sdk=0" >> "$GITHUB_OUTPUT"
@@ -125,6 +127,26 @@ jobs:
           set -euo pipefail
           xcodegen generate --spec "${{ steps.plan.outputs.spec }}"
           ls -la
+
+      - name: Pick destinations
+        # 必须用当前 Xcode 的 `-showdestinations`：simctl 列出的 runtime 可能属于别的 Xcode 版本，
+        # 拿它的 UDID 会让 xcodebuild 报 “Unable to find a destination matching…”。
+        id: dest
+        run: |
+          set -uo pipefail
+          echo "device=generic/platform=iOS" >> "$GITHUB_OUTPUT"
+          xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showdestinations \
+            > destinations.txt 2>&1 || true
+          grep -E 'platform:iOS Simulator' destinations.txt || true
+          UDID=$(grep -E 'platform:iOS Simulator' destinations.txt \
+            | sed -n 's/.*id:\([0-9A-Fa-f-]*\).*/\1/p' | head -n1)
+          if [ -z "$UDID" ]; then
+            echo "::error::当前 Xcode 没有可用的 iOS 模拟器 destination"
+            cat destinations.txt
+            exit 1
+          fi
+          echo "simulator=platform=iOS Simulator,id=$UDID" >> "$GITHUB_OUTPUT"
+          echo "picked simulator=$UDID"
 
       - name: Resolve package dependencies
         # 失败要能看到真实报错（`-showBuildSettings` 也会间接触发包解析，单独拆开更好定位）
@@ -147,9 +169,9 @@ jobs:
       - name: Build Debug
         run: |
           set -euo pipefail
-          DEST="${{ steps.plan.outputs.simulator }}"
+          DEST="${{ steps.dest.outputs.simulator }}"
           if [ "${{ steps.plan.outputs.sdk }}" = "1" ] && [ "${{ needs.verify-sdk.outputs.state }}" = "device" ]; then
-            DEST="${{ steps.plan.outputs.device }}"
+            DEST="${{ steps.dest.outputs.device }}"
           fi
           echo "destination=$DEST"
           xcodebuild build \
@@ -179,7 +201,7 @@ jobs:
           fi
           xcodebuild test \
             -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Debug \
-            -destination "${{ steps.plan.outputs.simulator }}" \
+            -destination "${{ steps.dest.outputs.simulator }}" \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/TestResults.xcresult \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
@@ -199,7 +221,7 @@ jobs:
           set -euo pipefail
           xcodebuild build \
             -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Release \
-            -destination "${{ steps.plan.outputs.device }}" -derivedDataPath build/DerivedData \
+            -destination "${{ steps.dest.outputs.device }}" -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             2>&1 | tee build-release.log
           grep -q "BUILD SUCCEEDED" build-release.log
@@ -209,7 +231,7 @@ jobs:
           set -euo pipefail
           xcodebuild archive \
             -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Release \
-            -destination "${{ steps.plan.outputs.device }}" \
+            -destination "${{ steps.dest.outputs.device }}" \
             -archivePath build/AIM.xcarchive -derivedDataPath build/DerivedData \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CODE_SIGN_ENTITLEMENTS="" \
@@ -248,6 +270,8 @@ jobs:
           path: |
             xcode-version.txt
             swift-version.txt
+            ios-sdks.txt
+            destinations.txt
             build-settings.txt
             build-settings-raw.txt
             resolve-packages.txt
