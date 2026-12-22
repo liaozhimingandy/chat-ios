@@ -1,12 +1,13 @@
-ad9030bfacf8538c01676a9e14a2ed0e6b814501f80e924f46802b4bf195a8bc  ./AIMCore.xcframework/Info.plist
-53960d230a2e7d4c330cdf2bbb2a7e113d423e38b1e2379866603825a2c09111  ./AIMCore.xcframework/ios-arm64-simulator/Headers/aim_unified.h
-6cfe181599311c2146fe0c279f7f2b2512f8c1ee7c3a5f3877e2f8afe77aa8e5  ./AIMCore.xcframework/ios-arm64-simulator/Headers/libaim_sdk.h
-e5cb4ae084b00265ea2c222ad2ff82a2d3731e13eae17885ac381118001ab7fd  ./AIMCore.xcframework/ios-arm64-simulator/libaim_sdk.a
+5b49468f64cc6658bb42e27f9cea86ccb4a69785decdd58090786991aa972e41  ./AIMCore.xcframework/Info.plist
+53960d230a2e7d4c330cdf2bbb2a7e113d423e38b1e2379866603825a2c09111  ./AIMCore.xcframework/ios-arm64_x86_64-simulator/Headers/aim_unified.h
+6cfe181599311c2146fe0c279f7f2b2512f8c1ee7c3a5f3877e2f8afe77aa8e5  ./AIMCore.xcframework/ios-arm64_x86_64-simulator/Headers/libaim_sdk.h
+a7ad23223408fa34a2a355bc65f0d7d741fc87209cbe45df35e76025f5aa26e1  ./AIMCore.xcframework/ios-arm64_x86_64-simulator/libaim_sdk.a
 53960d230a2e7d4c330cdf2bbb2a7e113d423e38b1e2379866603825a2c09111  ./AIMCore.xcframework/ios-arm64/Headers/aim_unified.h
 6cfe181599311c2146fe0c279f7f2b2512f8c1ee7c3a5f3877e2f8afe77aa8e5  ./AIMCore.xcframework/ios-arm64/Headers/libaim_sdk.h
-761fda29865db67b2091115c23c4f29ccf2d1245a9a0f2cf4605d61e92fbec98  ./AIMCore.xcframework/ios-arm64/libaim_sdk.a
+85eb6c6ce5b28ad524a734d67b9242015d9d5992de3fb907e0826c1190d53a55  ./AIMCore.xcframework/ios-arm64/libaim_sdk.a
+c24c2df0ed5ad9257e7c8d6c6ce100704cc511796022ec2993d6422110d402a4  ./build-info.json
 56beae4bfbd6c1159448a4bef176b2cfca6284963944e5ceb296dcd5f50efb40  ./Package.swift
-b3023faa5d0df87fbbebf0575ebc81b58a8be76157061ccd260701dd9ae2cb42  ./README.md
+5b039faab08c8443c673f0e2dc6440174b7b1f2863020c96af89eebeb0b42f74  ./README.md
 31725c011e7640883e6309ed95918a0101da280252fba9a893204e89485ef68f  ./Sources/AIMSDK/AIMClient.swift
 880696c40e2ede2a65ad0c36d79f1837ece22a8ae49b15b2bafb540ff12402a9  ./Sources/AIMSDK/AIMCore.swift
 33c83934f4c6ab9ca2ddc30ee87650450274b9857bd3bee5362d6db2f1bc4579  ./Sources/AIMSDK/AIMLifecycle.swift
@@ -15,5 +16,4 @@ a7be1dcf7771513a235172af4c398a9dbd238be43540975d19cda690bc558e82  ./Sources/AIMS
 53c5a8ece1f9948aa43798cd2e5e0f6ef83defbfe9a3743847502eb699f367ee  ./Sources/AIMSDK/AIMProtocol.swift
 53960d230a2e7d4c330cdf2bbb2a7e113d423e38b1e2379866603825a2c09111  ./Sources/CAIM/include/aim_unified.h
 08bc90d9369cceb868ac3540f780ab5fd0c449b9fa10531240c9eb875d163794  ./Sources/CAIM/module.modulemap
-4daa2bef53ed9d578a98c4b2e442b6c2cc84ce000a5d48c8cea578d41a37c25a  ./build-info.json
 479e2cb2b72611c90a52ff6d5698ae679900d8d40b4de2f2964bb83409f6a71b  ./verify-artifact.py

@@ -1,10 +1,9 @@
-# AIM iOS SDK（`sha-fe2edc`）
+# AIM iOS SDK（`sha-db2c28`）
 
 Go Core → C ABI（`aim_unified_*`）→ Swift 门面 `AIMSDK`；音视频由 LiveKit Swift SDK 承担。
 
-- 版本：`sha-fe2edc`（源码基于 `fe2edc`）
-- Core 二进制：`AIMCore.xcframework`（**静态库**，含 `ios-arm64` 与 `ios-arm64-simulator` 切片；
-  本仓库的模拟器切片只保留 arm64，原因见 `VENDORED.md`）
+- 版本：`sha-db2c28`（源码基于 `db2c28`）
+- Core 二进制：`AIMCore.xcframework`（**静态库**，含 `ios-arm64` 与 `ios-arm64_x86_64-simulator` 切片）
 - 最低系统：iOS 16.0
 - 依赖：LiveKit Swift `2.9.0`（SwiftPM 会自动拉取）
 
@@ -22,18 +21,18 @@ packages:
 
 ### B. 远程二进制引用
 
-`aim-sdk-ios-sha-fe2edc.zip` 可作为 SwiftPM `binaryTarget` 的来源。在一个壳包里这样写：
+`aim-sdk-ios-sha-db2c28.zip` 可作为 SwiftPM `binaryTarget` 的来源。在一个壳包里这样写：
 
 ```swift
 .binaryTarget(
     name: "AIMCore",
-    url: "https://<你的分发地址>/aim-sdk-ios-sha-fe2edc.zip",
+    url: "https://<你的分发地址>/aim-sdk-ios-sha-db2c28.zip",
     checksum: "<zip 的 sha256>"
 )
 ```
 
-`checksum` 必须与 zip 的 SHA256 一致（本包内 `SHA256SUMS` 给出的是文件级校验和；
-官方 zip 的校验和见 `VENDORED.md` 的来源表）。
+`checksum` 必须与 zip 的 SHA256 一致（本包内 `SHA256SUMS` 给出的是文件级校验和，
+zip 级校验和见同目录的 `.zip.sha256`）。
 
 ## 2. 校验产物（可选，但建议加进 CI）
 
