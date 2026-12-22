@@ -126,15 +126,23 @@ jobs:
           xcodegen generate --spec "${{ steps.plan.outputs.spec }}"
           ls -la
 
-      - name: Build settings & package resolution
+      - name: Resolve package dependencies
+        # 失败要能看到真实报错（`-showBuildSettings` 也会间接触发包解析，单独拆开更好定位）
         run: |
-          set -euo pipefail
-          xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showBuildSettings \
-            2>/dev/null | grep -E 'PRODUCT_BUNDLE_IDENTIFIER|SWIFT_VERSION|IPHONEOS_DEPLOYMENT_TARGET|INFOPLIST_FILE' \
-            | sort -u | tee build-settings.txt
+          set -o pipefail
           xcodebuild -resolvePackageDependencies \
             -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" 2>&1 | tee resolve-packages.txt
           find . -name "Package.resolved" -maxdepth 6 -print -exec cat {} \; | tee package-resolved.txt
+
+      - name: Collect build settings
+        # 只做留痕：拿不到就跳过，不让它挡住真正的编译错误
+        run: |
+          set -uo pipefail
+          xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showBuildSettings \
+            > build-settings-raw.txt 2>&1 || echo "::warning::-showBuildSettings 失败，详情见 build-settings-raw.txt"
+          grep -E 'PRODUCT_BUNDLE_IDENTIFIER|SWIFT_VERSION|IPHONEOS_DEPLOYMENT_TARGET|INFOPLIST_FILE' \
+            build-settings-raw.txt | sort -u | tee build-settings.txt || true
+          grep -nE 'error:|warning:' build-settings-raw.txt | head -20 || true
 
       - name: Build Debug
         run: |
@@ -241,6 +249,7 @@ jobs:
             xcode-version.txt
             swift-version.txt
             build-settings.txt
+            build-settings-raw.txt
             resolve-packages.txt
             package-resolved.txt
             build-debug.log
