@@ -99,7 +99,9 @@ final class ConversationsViewModel: ObservableObject {
     }
 
     /// 会话摘要：latestMsg 可能是纯文本，也可能是 JSON 载荷。
-    static func preview(_ latest: String) -> String {
+    /// 纯字符串计算，不碰 @MainActor 状态，所以显式 nonisolated：
+    /// 单测在非隔离上下文里也能直接调用。
+    nonisolated static func preview(_ latest: String) -> String {
         let raw = latest.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return "" }
         if let obj = MessageContent.parseObject(raw) {
