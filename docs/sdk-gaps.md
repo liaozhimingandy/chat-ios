@@ -106,7 +106,7 @@
 
 | 编号 | 依赖 | 影响 | 建议 |
 | --- | --- | --- | --- |
-| EXT-01 | Logto 需为 iOS 注册 Native App，并登记 `com.alsoapp.im.auth.logto://callback` | 真机登录会因 redirect_uri/client 不匹配失败 | 在 Logto 控制台新增 iOS 应用（或复用 client 但加 redirect URI） |
+| EXT-01 | Logto 需为 iOS 注册 Native App，并登记 `com.alsoapp.aim.auth.logto://callback` | 真机登录会因 redirect_uri/client 不匹配失败 | 在 Logto 控制台新增 iOS 应用（或复用 client 但加 redirect URI） |
 | EXT-02 | 服务端 `/auth/qr/scan`、`/auth/qr/confirm` 请求体字段（`qr_code`/`ticket`、`qr_login_id`/`action`） | 扫码登录可能 400 | 以服务端 OpenAPI 为准核对 |
 | EXT-03 | Apple Developer 账号 + APNs VoIP 证书 + PushKit entitlement | 后台来电无法端到端验证 | 需真实 Team 与设备 |
 | EXT-04 | LiveKit Token 由服务端签发 | 客户端不持有 apiKey/secret（已遵守） | 保持现状 |

@@ -64,10 +64,10 @@
 			<key>CFBundleTypeRole</key>
 			<string>Editor</string>
 			<key>CFBundleURLName</key>
-			<string>com.alsoapp.im.auth.logto</string>
+			<string>$(PRODUCT_BUNDLE_IDENTIFIER).auth.logto</string>
 			<key>CFBundleURLSchemes</key>
 			<array>
-				<string>com.alsoapp.im.auth.logto</string>
+				<string>$(PRODUCT_BUNDLE_IDENTIFIER).auth.logto</string>
 			</array>
 		</dict>
 	</array>

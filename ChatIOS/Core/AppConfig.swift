@@ -59,19 +59,26 @@ enum AppConfig {
     /// 账户中心部署地址（与 Android 端一致的 Logto 实例）。
     static let logtoEndpoint = URL(string: "https://account.alsoapp.com/")!
 
-    /// 移动端 Logto Application。iOS 需要单独登记一个 Native Application 并登记
-    /// `com.alsoapp.im.auth.logto://callback` 回调地址，App ID 通过 Info.plist 注入。
+    /// 移动端 Logto Application。iOS 需要单独登记一个 Native Application，
+    /// 并把下面的 `logtoRedirectURI` 逐字符填进 Logto 控制台的 Redirect URI，App ID 通过 Info.plist 注入。
     static var logtoClientID: String {
         info["AimLogtoClientID"] as? String ?? "tgepy9wjp0tufuwnkl4o7"
     }
 
+    /// OIDC 自定义 scheme，由 bundle id 派生：`<bundle id>.auth.logto`。
+    ///
+    /// 与 Info.plist 里 `CFBundleURLSchemes` 的 `$(PRODUCT_BUNDLE_IDENTIFIER).auth.logto`
+    /// 是同一个值——这样改包名时 scheme 自动跟着变，不会出现"包名换了、登录回调还是旧 scheme"。
+    static var authURLScheme: String {
+        "\(bundleIdentifier).auth.logto"
+    }
+
     /// OIDC 回调地址。必须与 Logto 控制台登记的 Redirect URI 逐字符一致。
-    static let logtoRedirectURI = "com.alsoapp.im.auth.logto://callback"
+    static var logtoRedirectURI: String {
+        "\(authURLScheme)://callback"
+    }
 
     static let logtoScopes = ["openid", "profile", "offline_access"]
-
-    /// 扫码登录 deep link（网页端扫码后在 App 内确认）。
-    static let qrScheme = "com.alsoapp.im.auth.logto"
 
     // MARK: - AIM Server 平台参数
 

@@ -7,7 +7,7 @@ iOS 侧只做 UI、平台能力适配和业务编排，**不在 Swift 里重写 
 - 部署目标：iOS 16.0
 - 语言：Swift 5.9 / SwiftUI（少量 UIKit：相机、扫码、Safari、CallKit）
 - 工程生成：XcodeGen（`project.yml`），仓库不提交 `.xcodeproj`
-- 包名：`com.alsoapp.aim`
+- 包名（Bundle ID）：`com.alsoapp.aim`；OIDC 回调 scheme：`com.alsoapp.aim.auth.logto`（由 bundle id 派生，见 `docs/bundle-id.md`）
 - CI：GitHub Actions（macOS Runner）→ `.github/workflows/ios-build.yml`
 
 ## 目录结构
@@ -95,7 +95,7 @@ APPLE_BUNDLE_ID
 | WebSocket | `ws://192.168.0.105:10001` | `wss://api-ws.alsoapp.com` |
 | ATS | 仅对 `192.168.0.105` / `localhost` 开例外（`Info-Debug.plist`） | 完全严格，无例外 |
 | 账户中心 | `https://account.alsoapp.com/`，clientId `tgepy9wjp0tufuwnkl4o7` | 同上 |
-| 回调 | `com.alsoapp.im.auth.logto://callback` | 同上 |
+| 回调 | `com.alsoapp.aim.auth.logto://callback` | 同上 |
 
 Debug 还支持在「我的 → 通用 → 服务器」里临时改地址（只写内存，不持久化到 Release 配置）。
 

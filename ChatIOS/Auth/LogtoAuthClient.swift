@@ -149,7 +149,7 @@ final class LogtoAuthClient {
         return try await withCheckedThrowingContinuation { continuation in
             let session = ASWebAuthenticationSession(
                 url: url,
-                callbackURLScheme: AppConfig.qrScheme
+                callbackURLScheme: AppConfig.authURLScheme
             ) { callbackURL, error in
                 if let error {
                     let ns = error as NSError

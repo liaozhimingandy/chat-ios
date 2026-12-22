@@ -20,14 +20,14 @@ final class AuthAndCodecTests: XCTestCase {
     }
 
     func testPKCEParseCallback() {
-        let url = URL(string: "com.alsoapp.im.auth.logto://callback?code=abc&state=xyz")!
+        let url = URL(string: "com.alsoapp.aim.auth.logto://callback?code=abc&state=xyz")!
         let parsed = PKCE.parseCallback(url)
         XCTAssertEqual(parsed?.code, "abc")
         XCTAssertEqual(parsed?.state, "xyz")
     }
 
     func testParseCallbackWithoutCodeReturnsNil() {
-        let url = URL(string: "com.alsoapp.im.auth.logto://callback?error=denied")!
+        let url = URL(string: "com.alsoapp.aim.auth.logto://callback?error=denied")!
         XCTAssertNil(PKCE.parseCallback(url))
     }
 
