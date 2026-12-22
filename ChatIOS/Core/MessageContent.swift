@@ -149,11 +149,13 @@ enum MessageContent {
                              big?["url"] as? String,
                              obj?["url"] as? String,
                              isURLish(raw) ? raw : nil)
-            let thumb = choose(source?["url"] as? String,
-                               url,
+            // 缩略图优先缩略资源：snapshotUrl / snapshotPicture.url，其次 bigPicture，
+            // 最后才退回原图（sourcePicture）。原顺序把 source 放第一位，导致 thumb == url，
+            // 列表里永远拉原图。
+            let thumb = choose(obj?["snapshotUrl"] as? String,
                                snapshot?["url"] as? String,
                                big?["url"] as? String,
-                               obj?["snapshotUrl"] as? String)
+                               url)
             let width = (source?["width"] as? Int) ?? (obj?["width"] as? Int) ?? 0
             let height = (source?["height"] as? Int) ?? (obj?["height"] as? Int) ?? 0
             return .image(url: url, thumbURL: thumb, width: width, height: height,
