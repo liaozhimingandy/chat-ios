@@ -406,7 +406,27 @@ final class AuthRepository: ObservableObject {
         savedAccounts = store.sessions()
     }
 
-    // MARK: - 工具
+    /// 把账户中心（Logto）的资料写回 AIM——对齐 Android「从账户中心同步资料」。
+    ///
+    /// 账户中心是身份源：昵称与头像以它为准。这里只做「拉取 → 写入 AIM」，
+    /// 不回写账户中心，避免两端互相覆盖。
+    @discardableResult
+    func syncProfileFromAccountCenter() async throws -> String {
+        guard session != nil else { throw AimError.auth("尚未登录") }
+        var cached = accountCenterProfile
+        if cached == nil { cached = await logto.fetchProfile() }
+        guard let profile = cached else { throw AimError.closed("账户中心暂时取不到资料，请稍后重试") }
+        guard !(profile.nickname.isEmpty && profile.avatarURL.isEmpty) else {
+            throw AimError.state("账户中心没有可同步的昵称或头像")
+        }
+        try await backend.updateSelfInfo(nickname: profile.nickname, faceURL: profile.avatarURL)
+        accountCenterProfile = profile
+        updateSession { s in
+            if !profile.nickname.isEmpty { s.nickname = profile.nickname }
+            if !profile.avatarURL.isEmpty { s.faceURL = profile.avatarURL }
+        }
+        return "已从账户中心同步资料"
+    }
 
     static func nowMs() -> Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 

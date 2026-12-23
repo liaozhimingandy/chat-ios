@@ -4,6 +4,7 @@ struct RootView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var auth: AuthRepository
     @EnvironmentObject private var calls: CallManager
+    @EnvironmentObject private var settings: AppSettings
 
     var body: some View {
         ZStack {
@@ -18,6 +19,10 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
+        // 应用内浏览器：LinkRouter 发出的打开请求由这里接住（全 App 唯一入口）
+        .browserHost()
+        // 字号：设置里的「字体大小 / 关怀模式」通过 Dynamic Type 档位整体生效
+        .dynamicTypeSize(settings.dynamicTypeSize)
         .animation(.easeInOut(duration: 0.2), value: auth.phase)
         .fullScreenCover(isPresented: callPresented) {
             CallView()

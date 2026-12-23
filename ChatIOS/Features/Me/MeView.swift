@@ -62,6 +62,11 @@ struct MeView: View {
                         SettingsRow(title: "隐私", icon: "hand.raised.fill", iconTint: .purple)
                     }
                     NavigationLink {
+                        ChatSettingsView()
+                    } label: {
+                        SettingsRow(title: "聊天", icon: "bubble.left.and.bubble.right.fill", iconTint: .cyan)
+                    }
+                    NavigationLink {
                         NotificationSettingsView()
                     } label: {
                         SettingsRow(title: "通知", icon: "bell.badge.fill", iconTint: .red)
@@ -75,10 +80,23 @@ struct MeView: View {
                         SettingsRow(title: "通用", icon: "gearshape.fill", iconTint: .gray)
                     }
                     NavigationLink {
+                        StorageSettingsView()
+                    } label: {
+                        SettingsRow(title: "存储空间", icon: "internaldrive.fill", iconTint: .brown)
+                    }
+                    NavigationLink {
                         CallHistoryView()
                     } label: {
                         SettingsRow(title: "通话记录", icon: "phone.arrow.up.right.fill", iconTint: .green,
                                     detail: callHistory.entries.isEmpty ? nil : "\(callHistory.entries.count)")
+                    }
+                }
+
+                Section {
+                    NavigationLink {
+                        HelpView()
+                    } label: {
+                        SettingsRow(title: "帮助与反馈", icon: "questionmark.circle.fill", iconTint: .orange)
                     }
                     NavigationLink {
                         AboutView()

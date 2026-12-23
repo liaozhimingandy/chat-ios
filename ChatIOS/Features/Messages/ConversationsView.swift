@@ -10,6 +10,7 @@ struct ConversationsView: View {
     @State private var showCreateGroup = false
     @State private var showAddFriend = false
     @State private var showScanner = false
+    @State private var showSearch = false
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -30,6 +31,7 @@ struct ConversationsView: View {
                                                        showCreateGroup: $showCreateGroup,
                                                        showAddFriend: $showAddFriend,
                                                        showScanner: $showScanner,
+                                                       showSearch: $showSearch,
                                                        onScanResult: handleScan))
             .task {
                 model.bind(env)
@@ -149,6 +151,14 @@ struct ConversationsView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarLeading) {
+            Button {
+                showSearch = true
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }
+            .accessibilityLabel("搜索")
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Button { showCreateGroup = true } label: { Label("发起群聊", systemImage: "person.3") }
@@ -219,6 +229,7 @@ private struct ConversationsNavigationAndSheets: ViewModifier {
     @Binding var showCreateGroup: Bool
     @Binding var showAddFriend: Bool
     @Binding var showScanner: Bool
+    @Binding var showSearch: Bool
     let onScanResult: (ScanResult) -> Void
 
     func body(content: Content) -> some View {
@@ -242,6 +253,9 @@ private struct ConversationsNavigationAndSheets: ViewModifier {
                     showScanner = false
                     onScanResult(result)
                 }
+            }
+            .sheet(isPresented: $showSearch) {
+                GlobalSearchView()
             }
     }
 }
