@@ -2,11 +2,12 @@
 # 本地自检：在没有 macOS / Xcode 的机器上，把「能在本地验证的部分」全部验证掉，
 # 避免把明显的问题推上去占用 macOS runner（排队 15 分钟还会被取消）。
 #
-# 覆盖四件事：
+# 覆盖五件事：
 #   1. 所有 workflow 的 `run:` 脚本语法（bash -n）
 #   2. CI 里那几个易错步骤的真实控制流（用假的 xcodebuild / xcrun / sudo 跑一遍）
 #   3. Swift 核心模型层（Foundation-only 文件）的类型检查
 #   4. 全部 Swift 文件的语法解析（-frontend -parse，不依赖 SwiftUI/UIKit，能抓结构性错误）
+#   5. 图标资源（Asset Catalog 里的 AppIcon / imageset：尺寸、alpha、引用是否对得上）
 #
 # 用法：scripts/local-check.sh
 # 依赖：bash、python3、pyyaml、swiftc（Linux/macOS 均可；没有 swiftc 时跳过第 3 步）
@@ -20,7 +21,7 @@ ok()   { printf '  ✓ %s\n' "$*"; }
 bad()  { printf '  ✗ %s\n' "$*"; FAILED=1; }
 
 # ---------------------------------------------------------------- 1. 脚本语法
-note "1/4 workflow run 脚本语法检查 (bash -n)"
+note "1/5 workflow run 脚本语法检查 (bash -n)"
 if ! python3 -c 'import yaml' 2>/dev/null; then
   bad "缺少 python3 pyyaml，无法解析 workflow"
 else
@@ -51,7 +52,7 @@ PY
 fi
 
 # ------------------------------------------------- 2. CI 步骤控制流（假 xcode）
-note "2/4 CI 关键步骤控制流（mock xcodebuild / xcrun / sudo）"
+note "2/5 CI 关键步骤控制流（mock xcodebuild / xcrun / sudo）"
 MOCK=$(mktemp -d)
 mkdir -p "$MOCK/bin" "$MOCK/state" "$MOCK/work"
 cat >"$MOCK/bin/sudo" <<'MOCK'
@@ -210,7 +211,7 @@ grep -q "命中缓存" "$OUT" && ok "第二次安装命中本地缓存" || bad "
 HOME="$ORIG_HOME"; export HOME
 
 # ------------------------------------------------------------ 3. Swift 类型检查
-note "3/4 Swift 核心层类型检查"
+note "3/5 Swift 核心层类型检查"
 SWIFTC=$(command -v swiftc || true)
 [ -z "$SWIFTC" ] && [ -x /opt/swift/usr/bin/swiftc ] && SWIFTC=/opt/swift/usr/bin/swiftc
 if [ -z "$SWIFTC" ]; then
@@ -234,7 +235,7 @@ else
 fi
 
 # ------------------------------------------------------- 4. Swift 语法解析
-note "4/4 Swift 语法解析（全部源文件）"
+note "4/5 Swift 语法解析（全部源文件）"
 if [ -z "$SWIFTC" ]; then
   echo "  - 未找到 swiftc，跳过"
 else
@@ -248,6 +249,16 @@ else
     fi
   done < <(find ChatIOS -name '*.swift' -type f | sort)
   if [ "$PARSEFAIL" -eq 0 ]; then ok "$PARSEN 个 Swift 文件语法解析通过"; else bad "$PARSEFAIL 个文件语法错误"; fi
+fi
+
+# ------------------------------------------------------------ 5. 图标资源
+note "5/5 图标资源检查 (scripts/check-icons.py)"
+if ICONOUT=$(python3 scripts/check-icons.py 2>&1); then
+  printf '%s\n' "$ICONOUT" | sed 's/^/  /'
+  ok "App 图标尺寸/alpha/引用一致"
+else
+  printf '%s\n' "$ICONOUT" | sed 's/^/  /'
+  bad "图标资源有问题（见上）"
 fi
 
 rm -rf "$MOCK"

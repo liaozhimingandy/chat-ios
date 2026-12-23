@@ -117,6 +117,12 @@ jobs:
 
           allow "no higher-priority ref for commit $SHA"
 
+      # 图标资源比编译便宜得多：尺寸/alpha/引用对不上就在 ubuntu 上先红掉，
+      # 不必等 macOS runner 编完才发现 App 图标是空的。
+      - name: Check icon assets
+        if: steps.decide.outputs.run == 'true'
+        run: python3 scripts/check-icons.py
+
       # 校验 AIM SDK 二进制：决定用哪套 spec、能否带 SDK 跑模拟器测试
       - name: Inspect SDK package
         id: check

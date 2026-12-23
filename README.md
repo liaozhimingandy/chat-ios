@@ -22,9 +22,9 @@ ChatIOS/
   Storage/      Keychain、多账号会话库、设置、通话记录
   Features/     Messages / Chat / Contacts / Discovery / Me / Calls / Browser / QR（邀请二维码）
   Components/   通用 UI 组件
-  Resources/    Info.plist（Release 严格 ATS）、Info-Debug.plist（本地开发例外）
+  Resources/    Assets.xcassets（App 图标）、Info.plist（Release 严格 ATS）、Info-Debug.plist（本地开发例外）
 Tests/AimIOSTests/   纯逻辑单测（无网络、无 UI）
-docs/          Android 审计、迁移对照表、SDK 能力缺口、二维码/邀请说明
+docs/          Android 审计、迁移对照表、SDK 能力缺口、二维码/邀请说明、图标说明
 .github/workflows/ios-build.yml
 ```
 
@@ -59,6 +59,21 @@ App 侧只链接预编译产物，**构建 App 不需要 Go / cgo，也不会重
 python3 scripts/inspect-sdk.py sdk                              # 状态归类：full / device / none / invalid
 python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0   # 官方校验器（平台/架构/minos）
 ```
+
+## 图标
+
+App 图标走 Asset Catalog：`ChatIOS/Resources/Assets.xcassets/AppIcon.appiconset/`，
+设计侧的资源在 `app/icons/ios/AppIcon.appiconset`，整份进来后由
+`ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon` 指定。
+
+改完图标先跑校验（无需 Xcode）：
+
+```bash
+python3 scripts/check-icons.py
+```
+
+细节（尺寸表、alpha 要求、页面图标怎么加、和 Android 资源的对应关系）见
+[`docs/icons.md`](docs/icons.md)。
 
 ## CI（GitHub Actions）
 
