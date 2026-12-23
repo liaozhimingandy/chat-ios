@@ -78,6 +78,7 @@ python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0   # 官方
 - 去掉重复的 `Build Release`：`xcodebuild archive` 本身就会编 Release。
 - 模拟器 destination 优先从 `xcrun simctl` 取（毫秒级），只有取不到才退回 `-showdestinations`（要加载工程并解析 SwiftPM，约 80 秒）。
 - `COMPILER_INDEX_STORE_ENABLE=NO`（CI 不需要索引库），归档步骤加 `-quiet` 压缩日志体积。
+- LiveKit 等 SwiftPM 依赖用 `actions/cache` 缓存 `~/Library/Caches/org.swift.swiftpm`，省掉每次重新 clone/fetch。
 - 删掉纯留痕的 `-showBuildSettings` 步骤（约 30 秒）与独立的 `verify-sdk` job（并入 `gate`）。
 - 想再快一倍可把仓库变量 `IOS_RUNNER` 设为 `macos-15`（arm64），代价是排队更久、可能被取消。
 

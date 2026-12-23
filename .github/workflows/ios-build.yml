@@ -327,6 +327,18 @@ jobs:
           echo "simulator=platform=iOS Simulator,id=$UDID" >> "$GITHUB_OUTPUT"
           echo "picked simulator=$UDID"
 
+      - name: Cache SwiftPM
+        # LiveKit 每次新机器都要重新 clone/fetch，实测 resolve 要 2~3 分钟；把 SPM 的
+        # 仓库缓存跨 run 复用后基本是本地拷贝。
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'project-sdk.yml') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
+
       - name: Resolve package dependencies
         # 失败要能看到真实报错（`-showBuildSettings` 也会间接触发包解析，单独拆开更好定位）
         run: |
@@ -485,6 +497,16 @@ jobs:
         run: |
           set -euo pipefail
           xcodegen generate --spec "${{ steps.plan.outputs.spec }}"
+
+      - name: Cache SwiftPM
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/Library/Caches/org.swift.swiftpm
+            ~/Library/org.swift.swiftpm
+          key: spm-${{ runner.os }}-${{ hashFiles('project.yml', 'project-sdk.yml') }}
+          restore-keys: |
+            spm-${{ runner.os }}-
 
       - name: Resolve package dependencies
         run: |
