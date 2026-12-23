@@ -56,12 +56,14 @@ struct ConversationsView: View {
         }
     }
 
-    /// 扫码结果：user → 直接开会话；qrLogin / 文本按发现页的语义做轻处理。
+    /// 扫码结果：user → 直接开会话；邀请 → 交给发现页处理；qrLogin / 文本按发现页的语义做轻处理。
     private func handleScan(_ result: ScanResult) {
         switch result {
         case .user(let userID):
             let me = auth.session?.userID ?? ""
             path.append(ChatTarget.direct(peer: userID, title: userID, me: me))
+        case .invite:
+            env.toast = "已识别到 AIM 邀请二维码，请到「发现 → 扫一扫」确认添加"
         case .qrLogin(let content):
             env.toast = "扫码登录令牌已识别：\(content.prefix(12))…，请到「发现」页确认"
         case .text(let text):
