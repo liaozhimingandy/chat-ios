@@ -545,6 +545,11 @@ jobs:
           /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$APP/Info.plist" | tee bundle-id.txt
           /usr/libexec/PlistBuddy -c "Print :CFBundleDisplayName" "$APP/Info.plist" | tee display-name.txt
           lipo -info "$APP/${APP_NAME}" | tee arch.txt
+          # 图标是否真的被编进包：Assets.car 存在 + Info.plist 有主图标名
+          test -f "$APP/Assets.car" || { echo "::error::产物里没有 Assets.car，Asset Catalog 没参与编译"; exit 1; }
+          ICON_NAME=$(/usr/libexec/PlistBuddy -c "Print :CFBundleIcons:CFBundlePrimaryIcon:CFBundleIconName" "$APP/Info.plist" 2>/dev/null || true)
+          echo "icon name: ${ICON_NAME:-<none>}" | tee icon-name.txt
+          test -n "$ICON_NAME" || { echo "::error::Info.plist 里没有 CFBundleIconName，App 图标未生效"; exit 1; }
 
       - name: Note signing status
         run: |
