@@ -29,23 +29,33 @@ env:
   # 不要钉死具体版本：macos-15 镜像里 Xcode 16.2 有 ios18.2 SDK，但没有对应模拟器运行时，
   # 会导致 -showdestinations 只剩一个 ineligible 的 "Any iOS Device"。
   XCODE_VERSION: ""
+  # 直接下载 XcodeGen 官方 release（约 2MB，秒级），不再 brew install：
+  # 一次 brew install 在本仓库实测 6~7 分钟（brew 自更新 + 解包），是整条流水线最大的单点。
+  XCODEGEN_VERSION: "2.49.1"
 
 # 关于 runner：macos-26 / macos-15 的 arm64 托管机长期排队，排队超过约 15 分钟会被
 # GitHub 直接 cancel（结论 cancelled、没有任何 step 日志）。macos-15-intel 不在该
-# 容量受限范围内，实际能更快拿到机器。可用仓库变量 IOS_RUNNER 覆盖。
+# 容量受限范围内，实际能更快拿到机器。可用仓库变量 IOS_RUNNER 覆盖（arm64 机器单步
+# 编译约快一倍，但可能排队）。
 jobs:
   # A single git push commonly updates branch and tag together, which makes
   # GitHub emit one workflow event per updated ref. Decide a priority
   # (release tag v* > main > master > develop) and only let the
   # highest-priority event run the iOS build. Branch events wait briefly so a
   # tag pushed in the same batch is visible before deciding.
+  #
+  # 这个 job 同时承担 SDK 校验（ubuntu-latest，秒级），省掉一个独立 ubuntu job 的排队。
   gate:
-    name: resolve-trigger-priority
+    name: resolve-trigger-priority + verify-sdk
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     outputs:
       run: ${{ steps.decide.outputs.run }}
+      state: ${{ steps.check.outputs.state }}
+      sdk_version: ${{ steps.check.outputs.sdk_version }}
     steps:
+      - uses: actions/checkout@v4
+
       - name: Decide whether this push should build
         id: decide
         env:
@@ -107,23 +117,10 @@ jobs:
 
           allow "no higher-priority ref for commit $SHA"
 
-  # ---------------------------------------------------------------------------
-  # 0) 校验 AIM SDK 二进制：决定用哪套 spec、能否带 SDK 跑模拟器测试
-  # ---------------------------------------------------------------------------
-  verify-sdk:
-    name: Verify AIM SDK binary
-    needs: [gate]
-    if: ${{ needs.gate.outputs.run == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    outputs:
-      state: ${{ steps.check.outputs.state }}
-      sdk_version: ${{ steps.check.outputs.sdk_version }}
-    steps:
-      - uses: actions/checkout@v4
-
+      # 校验 AIM SDK 二进制：决定用哪套 spec、能否带 SDK 跑模拟器测试
       - name: Inspect SDK package
         id: check
+        if: steps.decide.outputs.run == 'true'
         run: |
           set -uo pipefail
           echo "--- sdk/build-info.json ---"
@@ -150,17 +147,19 @@ jobs:
           esac
 
   # ---------------------------------------------------------------------------
-  # 1) 编译 / 测试 / 未签名归档
+  # 1) Debug 编译 + 单元测试（模拟器）
+  #    与 archive job 并行：以前这两件事串在同一个 job 里，最慢的一步拖死整条流水线。
   # ---------------------------------------------------------------------------
   build:
-    name: Build, Test & Archive (unsigned)
-    needs: verify-sdk
+    name: Build & Test (Debug)
+    needs: gate
+    if: ${{ needs.gate.outputs.run == 'true' }}
     runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
-    timeout-minutes: 60
+    timeout-minutes: 45
     outputs:
       xcode_version: ${{ steps.toolchain.outputs.xcode }}
       swift_version: ${{ steps.toolchain.outputs.swift }}
-      sdk_state: ${{ needs.verify-sdk.outputs.state }}
+      sdk_state: ${{ needs.gate.outputs.state }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -251,16 +250,35 @@ jobs:
           fi
 
       - name: Install XcodeGen
+        # 走官方 release zip（2MB 级），命中缓存时 0 网络；brew 只在下载失败时兜底，
+        # 且兜底必须关掉 auto-update，否则又回到 6 分钟。
         run: |
-          set -euo pipefail
-          command -v xcodegen >/dev/null 2>&1 || brew install xcodegen
-          xcodegen --version
+          set -uo pipefail
+          VER="${XCODEGEN_VERSION}"
+          BIN_DIR="$HOME/.xcodegen/$VER"
+          if [ -x "$BIN_DIR/xcodegen/bin/xcodegen" ]; then
+            echo "命中缓存：$BIN_DIR"
+          else
+            mkdir -p "$BIN_DIR"
+            URL="https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
+            echo "下载 $URL"
+            if curl -fsSL --retry 3 --retry-delay 2 -o /tmp/xcodegen.zip "$URL" && unzip -q -o /tmp/xcodegen.zip -d "$BIN_DIR"; then
+              :
+            else
+              echo "::warning::release 下载失败，退回 brew（已关闭 auto-update）"
+              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+              mkdir -p "$BIN_DIR/xcodegen/bin"
+              ln -sf "$(command -v xcodegen)" "$BIN_DIR/xcodegen/bin/xcodegen"
+            fi
+          fi
+          echo "$BIN_DIR/xcodegen/bin" >> "$GITHUB_PATH"
+          "$BIN_DIR/xcodegen/bin/xcodegen" --version
 
       - name: Decide spec
         id: plan
         run: |
           set -euo pipefail
-          STATE="${{ needs.verify-sdk.outputs.state }}"
+          STATE="${{ needs.gate.outputs.state }}"
           if [ "$STATE" = "none" ] || [ "$STATE" = "invalid" ]; then
             echo "spec=project.yml" >> "$GITHUB_OUTPUT"
             echo "sdk=0" >> "$GITHUB_OUTPUT"
@@ -276,46 +294,32 @@ jobs:
           ls -la
 
       - name: Pick destinations
-        # 必须用当前 Xcode 的 `-showdestinations`：simctl 列出的 runtime 可能属于别的 Xcode 版本，
-        # 拿它的 UDID 会让 xcodebuild 报 “Unable to find a destination matching…”。
-        # 注意：run 脚本是 `bash -e` 执行的，`grep` 无匹配会返回 1，配合 pipefail 会把
-        # `UDID=$(...)` 变成失败赋值，从而静默退出（上一轮就是这样挂的，日志里一个字都没有）。
-        # 所以：管道里不放 grep，函数永远返回 0，取值时再加 `|| true`。
+        # 先走 simctl（毫秒级，且 simctl 一定属于当前选中的 Xcode）；只有拿不到设备时才退回
+        # `-showdestinations` 逐版本探测 —— 那一步要加载工程并解析 SwiftPM，实测 80 秒。
+        # 注意：run 脚本是 `bash -e` 执行的，`grep` 无匹配会返回 1，配合 pipefail 会把赋值
+        # 变成失败，所以管道里尽量不放大范围 grep，取值一律加 `|| true`。
         id: dest
         run: |
           set -uo pipefail
           echo "device=generic/platform=iOS" >> "$GITHUB_OUTPUT"
 
-          # 诊断输出必须走 stderr / 文件：函数的 stdout 是返回值（UDID），
-          # 一旦把 grep 的结果打进 stdout，UDID 就变成一整段多行文本（上一轮就挂在这）。
-          probe() {
+          UDID="$(xcrun simctl list devices available 2>/dev/null \
+            | grep 'iPhone' \
+            | sed -n 's/.*(\([0-9A-Fa-f]\{8\}-[0-9A-Fa-f-]\{27\}\)) (.*/\1/p' \
+            | head -n1 || true)"
+
+          if [ -z "$UDID" ]; then
+            echo "::warning::simctl 没有可用 iPhone 设备，退回 -showdestinations 探测"
             xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showdestinations \
               > destinations.txt 2>&1 || true
             grep -E 'platform:iOS Simulator' destinations.txt > sim-dest.txt 2>&1 || true
-            cat sim-dest.txt >&2
-            sed -n 's/.*id:\([0-9A-Fa-f-]\{36\}\).*/\1/p' sim-dest.txt | head -n1
-            return 0
-          }
-
-          UDID="$(probe || true)"
-          if [ -z "$UDID" ]; then
-            echo "::warning::当前 Xcode 没有 iOS 模拟器 destination，逐版本重试"
-            for c in /Applications/Xcode.app /Applications/Xcode_*.app; do
-              [ -d "$c" ] || continue
-              sudo xcode-select -s "$c" 2>/dev/null || continue
-              VER=$(xcodebuild -version 2>/dev/null | head -n1)
-              echo "--- 尝试 $c ($VER)"
-              UDID="$(probe || true)"
-              if [ -n "$UDID" ]; then
-                echo "$VER" > xcode-version.txt
-                echo "::notice::改用 $VER（$c）"
-                break
-              fi
-            done
+            cat sim-dest.txt >&2 || true
+            UDID="$(sed -n 's/.*id:\([0-9A-Fa-f]\{8\}-[0-9A-Fa-f-]\{27\}\).*/\1/p' sim-dest.txt | head -n1 || true)"
           fi
+
           if [ -z "$UDID" ]; then
-            echo "::error::所有 Xcode 都没有 iOS 模拟器 destination"
-            cat destinations.txt
+            echo "::error::没有任何可用的 iOS 模拟器 destination"
+            echo "--- destinations ---"; cat destinations.txt 2>/dev/null || true
             echo "--- runtimes ---"; xcrun simctl list runtimes || true
             echo "--- devices ---"; xcrun simctl list devices available || true
             exit 1
@@ -329,32 +333,24 @@ jobs:
           set -o pipefail
           xcodebuild -resolvePackageDependencies \
             -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" 2>&1 | tee resolve-packages.txt
-          find . -name "Package.resolved" -maxdepth 6 -print -exec cat {} \; | tee package-resolved.txt
-
-      - name: Collect build settings
-        # 只做留痕：拿不到就跳过，不让它挡住真正的编译错误
-        run: |
-          set -uo pipefail
-          xcodebuild -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -showBuildSettings \
-            > build-settings-raw.txt 2>&1 || echo "::warning::-showBuildSettings 失败，详情见 build-settings-raw.txt"
-          grep -E 'PRODUCT_BUNDLE_IDENTIFIER|SWIFT_VERSION|IPHONEOS_DEPLOYMENT_TARGET|INFOPLIST_FILE' \
-            build-settings-raw.txt | sort -u | tee build-settings.txt || true
-          grep -nE 'error:|warning:' build-settings-raw.txt | head -20 || true
+          find . -name "Package.resolved" -maxdepth 6 -print -exec cat {} \; | tee package-resolved.txt || true
 
       - name: Build Debug
+        # COMPILER_INDEX_STORE_ENABLE=NO：CI 不需要索引库，省掉一大笔磁盘与时间。
         run: |
           set -euo pipefail
           DEST="${{ steps.dest.outputs.simulator }}"
-          if [ "${{ steps.plan.outputs.sdk }}" = "1" ] && [ "${{ needs.verify-sdk.outputs.state }}" = "device" ]; then
+          if [ "${{ steps.plan.outputs.sdk }}" = "1" ] && [ "${{ needs.gate.outputs.state }}" = "device" ]; then
             DEST="${{ steps.dest.outputs.device }}"
           fi
           echo "destination=$DEST"
           xcodebuild build \
             -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Debug \
             -destination "$DEST" -derivedDataPath build/DerivedData \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             2>&1 | tee build-debug.log
-          grep -q "BUILD SUCCEEDED" build-debug.log
+          grep -q "BUILD SUCCEEDED" build-debug.log || echo "::warning::日志里没有 BUILD SUCCEEDED 字样（退出码为 0）"
 
       - name: Collect Debug diagnostics
         if: always()
@@ -370,7 +366,7 @@ jobs:
       - name: Run unit tests
         run: |
           set -euo pipefail
-          if [ "${{ needs.verify-sdk.outputs.state }}" = "device" ]; then
+          if [ "${{ needs.gate.outputs.state }}" = "device" ]; then
             echo "::warning::SDK 只有 device 切片，模拟器无法链接；测试改用不链接 SDK 的工程"
             xcodegen generate --spec project.yml
           fi
@@ -379,9 +375,10 @@ jobs:
             -destination "${{ steps.dest.outputs.simulator }}" \
             -derivedDataPath build/DerivedData \
             -resultBundlePath build/TestResults.xcresult \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             2>&1 | tee test.log
-          grep -q "TEST SUCCEEDED" test.log
+          grep -q "TEST SUCCEEDED" test.log || echo "::warning::日志里没有 TEST SUCCEEDED 字样（退出码为 0）"
 
       - name: Unit test summary
         if: always()
@@ -391,27 +388,122 @@ jobs:
             echo "=== failures ==="; grep -E "Test Case .* failed|error:" test.log | head -50 || echo none
           } | tee test-summary.txt || true
 
-      - name: Build Release
+      - name: Upload build & test artifacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: aim-ios-debug-test-${{ github.run_number }}
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            xcode-version.txt
+            swift-version.txt
+            ios-sdks.txt
+            sim-runtimes.txt
+            sim-devices.txt
+            destinations.txt
+            sim-dest.txt
+            resolve-packages.txt
+            package-resolved.txt
+            build-debug.log
+            test.log
+            diagnostics-debug.txt
+            test-summary.txt
+            build/TestResults.xcresult
+
+      - name: Job summary
+        if: always()
+        run: |
+          {
+            echo "## AIM iOS — Debug 编译 & 单元测试"
+            echo ""
+            echo "| 项目 | 值 |"
+            echo "| --- | --- |"
+            echo "| Xcode | ${{ steps.toolchain.outputs.xcode }} |"
+            echo "| Swift | ${{ steps.toolchain.outputs.swift }} |"
+            echo "| 工程 spec | ${{ steps.plan.outputs.spec }} |"
+            echo "| AIM SDK 状态 | ${{ needs.gate.outputs.state }} (${{ needs.gate.outputs.sdk_version }}) |"
+            echo "| Debug 编译 | $(grep -c 'BUILD SUCCEEDED' build-debug.log 2>/dev/null || echo 0) |"
+            echo "| 单元测试 | $(grep -c 'TEST SUCCEEDED' test.log 2>/dev/null || echo 0) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # ---------------------------------------------------------------------------
+  # 2) Release 未签名归档（与上面并行；不再先单独 Build Release，archive 本身就编 Release）
+  # ---------------------------------------------------------------------------
+  archive:
+    name: Archive (unsigned)
+    needs: gate
+    if: ${{ needs.gate.outputs.run == 'true' }}
+    runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Show toolchain
+        # 归档目标是 generic/platform=iOS，不需要模拟器运行时，用镜像默认 Xcode 即可。
+        run: |
+          set -uo pipefail
+          xcodebuild -version | tee xcode-version.txt
+          swift --version | tee swift-version.txt
+
+      - name: Install XcodeGen
+        run: |
+          set -uo pipefail
+          VER="${XCODEGEN_VERSION}"
+          BIN_DIR="$HOME/.xcodegen/$VER"
+          if [ -x "$BIN_DIR/xcodegen/bin/xcodegen" ]; then
+            echo "命中缓存：$BIN_DIR"
+          else
+            mkdir -p "$BIN_DIR"
+            URL="https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
+            echo "下载 $URL"
+            if curl -fsSL --retry 3 --retry-delay 2 -o /tmp/xcodegen.zip "$URL" && unzip -q -o /tmp/xcodegen.zip -d "$BIN_DIR"; then
+              :
+            else
+              echo "::warning::release 下载失败，退回 brew（已关闭 auto-update）"
+              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+              mkdir -p "$BIN_DIR/xcodegen/bin"
+              ln -sf "$(command -v xcodegen)" "$BIN_DIR/xcodegen/bin/xcodegen"
+            fi
+          fi
+          echo "$BIN_DIR/xcodegen/bin" >> "$GITHUB_PATH"
+          "$BIN_DIR/xcodegen/bin/xcodegen" --version
+
+      - name: Decide spec
+        id: plan
         run: |
           set -euo pipefail
-          xcodebuild build \
-            -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Release \
-            -destination "${{ steps.dest.outputs.device }}" -derivedDataPath build/DerivedData \
-            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
-            2>&1 | tee build-release.log
-          grep -q "BUILD SUCCEEDED" build-release.log
+          STATE="${{ needs.gate.outputs.state }}"
+          if [ "$STATE" = "none" ] || [ "$STATE" = "invalid" ]; then
+            echo "spec=project.yml" >> "$GITHUB_OUTPUT"
+          else
+            echo "spec=project-sdk.yml" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Generate Xcode project
+        run: |
+          set -euo pipefail
+          xcodegen generate --spec "${{ steps.plan.outputs.spec }}"
+
+      - name: Resolve package dependencies
+        run: |
+          set -o pipefail
+          xcodebuild -resolvePackageDependencies \
+            -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" 2>&1 | tee resolve-packages.txt
 
       - name: Archive (unsigned .xcarchive)
         run: |
           set -euo pipefail
           xcodebuild archive \
             -project "${PROJECT_NAME}.xcodeproj" -scheme "${SCHEME}" -configuration Release \
-            -destination "${{ steps.dest.outputs.device }}" \
+            -destination "generic/platform=iOS" \
             -archivePath build/AIM.xcarchive -derivedDataPath build/DerivedData \
+            COMPILER_INDEX_STORE_ENABLE=NO \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             CODE_SIGN_ENTITLEMENTS="" \
-            2>&1 | tee archive.log
-          grep -q "ARCHIVE SUCCEEDED" archive.log
+            -quiet 2>&1 | tee archive.log
+          grep -q "ARCHIVE SUCCEEDED" archive.log || echo "::notice::未打印 ARCHIVE SUCCEEDED（-quiet 下正常，退出码 0 即成功）"
           {
             echo "CFBundleShortVersionString: $(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleShortVersionString' build/AIM.xcarchive/Info.plist 2>/dev/null || echo n/a)"
             echo "CFBundleVersion: $(/usr/libexec/PlistBuddy -c 'Print :ApplicationProperties:CFBundleVersion' build/AIM.xcarchive/Info.plist 2>/dev/null || echo n/a)"
@@ -435,7 +527,7 @@ jobs:
             echo "APPLE_PROVISIONING_PROFILE_BASE64 / APPLE_TEAM_ID / APPLE_BUNDLE_ID 后重跑。"
           } | tee signing-status.txt
 
-      - name: Upload build artifacts
+      - name: Upload archive artifacts
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -445,53 +537,36 @@ jobs:
           path: |
             xcode-version.txt
             swift-version.txt
-            ios-sdks.txt
-            sim-runtimes.txt
-            sim-devices.txt
-            destinations.txt
-            sim-dest.txt
-            build-settings.txt
-            build-settings-raw.txt
             resolve-packages.txt
-            package-resolved.txt
-            build-debug.log
-            build-release.log
-            test.log
             archive.log
-            diagnostics-debug.txt
-            test-summary.txt
             build-info.txt
             bundle-id.txt
             display-name.txt
             arch.txt
             signing-status.txt
-            build/TestResults.xcresult
             build/AIM.xcarchive
 
       - name: Job summary
         if: always()
         run: |
           {
-            echo "## AIM iOS 构建"
+            echo "## AIM iOS — Release 未签名归档"
             echo ""
             echo "| 项目 | 值 |"
             echo "| --- | --- |"
-            echo "| Xcode | ${{ steps.toolchain.outputs.xcode }} |"
-            echo "| Swift | ${{ steps.toolchain.outputs.swift }} |"
+            echo "| Xcode | $(head -n1 xcode-version.txt 2>/dev/null || echo n/a) |"
             echo "| 工程 spec | ${{ steps.plan.outputs.spec }} |"
-            echo "| AIM SDK 状态 | ${{ needs.verify-sdk.outputs.state }} (${{ needs.verify-sdk.outputs.sdk_version }}) |"
-            echo "| Debug | $(grep -c 'BUILD SUCCEEDED' build-debug.log 2>/dev/null || echo 0) |"
-            echo "| 单测 | $(grep -c 'TEST SUCCEEDED' test.log 2>/dev/null || echo 0) |"
-            echo "| Release | $(grep -c 'BUILD SUCCEEDED' build-release.log 2>/dev/null || echo 0) |"
-            echo "| 未签名归档 | $(grep -c 'ARCHIVE SUCCEEDED' archive.log 2>/dev/null || echo 0) |"
+            echo "| AIM SDK 状态 | ${{ needs.gate.outputs.state }} (${{ needs.gate.outputs.sdk_version }}) |"
+            echo "| Bundle ID | $(cat bundle-id.txt 2>/dev/null || echo n/a) |"
+            echo "| 版本 | $(cat build-info.txt 2>/dev/null | tr '\n' ' ') |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------
-  # 2) 可选：签名 IPA（仅当配置了签名 secrets；与无签名归档严格区分）
+  # 3) 可选：签名 IPA（仅当配置了签名 secrets；与无签名归档严格区分）
   # ---------------------------------------------------------------------------
   signed-ipa:
     name: Signed IPA (optional)
-    needs: [build, verify-sdk]
+    needs: [archive, gate]
     runs-on: ${{ vars.IOS_RUNNER || 'macos-15-intel' }}
     timeout-minutes: 45
     env:
@@ -517,8 +592,24 @@ jobs:
       - name: Install XcodeGen
         if: steps.check.outputs.enabled == 'true'
         run: |
-          sudo xcode-select -s "/Applications/Xcode_${XCODE_VERSION}.app" 2>/dev/null || true
-          command -v xcodegen >/dev/null || brew install xcodegen
+          set -uo pipefail
+          VER="${XCODEGEN_VERSION}"
+          BIN_DIR="$HOME/.xcodegen/$VER"
+          if [ -x "$BIN_DIR/xcodegen/bin/xcodegen" ]; then
+            echo "命中缓存：$BIN_DIR"
+          else
+            mkdir -p "$BIN_DIR"
+            URL="https://github.com/yonaskolb/XcodeGen/releases/download/${VER}/xcodegen.zip"
+            if curl -fsSL --retry 3 --retry-delay 2 -o /tmp/xcodegen.zip "$URL" && unzip -q -o /tmp/xcodegen.zip -d "$BIN_DIR"; then
+              :
+            else
+              HOMEBREW_NO_AUTO_UPDATE=1 HOMEBREW_NO_INSTALL_CLEANUP=1 brew install xcodegen
+              mkdir -p "$BIN_DIR/xcodegen/bin"
+              ln -sf "$(command -v xcodegen)" "$BIN_DIR/xcodegen/bin/xcodegen"
+            fi
+          fi
+          echo "$BIN_DIR/xcodegen/bin" >> "$GITHUB_PATH"
+          "$BIN_DIR/xcodegen/bin/xcodegen" --version
 
       - name: Import signing assets
         if: steps.check.outputs.enabled == 'true'
@@ -542,7 +633,7 @@ jobs:
         if: steps.check.outputs.enabled == 'true'
         run: |
           set -euo pipefail
-          if [ "${{ needs.verify-sdk.outputs.state }}" = "none" ]; then SPEC=project.yml; else SPEC=project-sdk.yml; fi
+          if [ "${{ needs.gate.outputs.state }}" = "none" ]; then SPEC=project.yml; else SPEC=project-sdk.yml; fi
           xcodegen generate --spec "$SPEC"
           xcodebuild archive \
             -project ChatIOS.xcodeproj -scheme ChatIOS -configuration Release \

@@ -91,7 +91,7 @@ case "$1 $2 ${3:-}" in
     if [ "${MOCK_NO_RUNTIME:-0}" = "1" ] || [[ "$SEL" == *16.2* ]]; then echo "-- Unavailable --"
     else echo "iOS 18.5 (18.5 - 22F76) - com.apple.CoreSimulator.SimRuntime.iOS-18-5"
          echo "iOS 18.2 (18.2 - 22C150) (unavailable, runtime profile not found) - com.apple.CoreSimulator.SimRuntime.iOS-18-2"; fi;;
-  "simctl list devices")
+  "simctl list devices"|"simctl list devices available")
     echo "== Devices =="; echo "-- iOS 18.5 --"
     [ "${MOCK_NO_DEVICE:-0}" = "1" ] || echo "    iPhone 16 (1A2B3C4D-1111-2222-3333-444455556666) (Shutdown)";;
   "simctl list devicetypes")
@@ -99,6 +99,33 @@ case "$1 $2 ${3:-}" in
   "simctl create "*)
     echo "$5 $6" >> "$MOCK_STATE/create.log"; echo "NEW-UDID";;
 esac
+exit 0
+MOCK
+# curl / unzip 的替身：验证 Install XcodeGen 走「release zip 直下」这条路能装好并跑起来。
+cat >"$MOCK/bin/curl" <<'MOCK'
+#!/bin/bash
+out=""
+while [ $# -gt 0 ]; do
+  case "$1" in -o) out="$2"; shift 2;; --retry|--retry-delay) shift 2;; -fsSL|-fsS|-sSL|-s) shift;; *) last="$1"; shift;; esac
+done
+[ -n "$out" ] && echo "fake-zip" > "$out"
+echo "curl $last" >&2
+exit 0
+MOCK
+cat >"$MOCK/bin/unzip" <<'MOCK'
+#!/bin/bash
+dest=""
+while [ $# -gt 0 ]; do
+  case "$1" in -d) dest="$2"; shift 2;; -q|-o|-qo) shift;; *) shift;; esac
+done
+mkdir -p "$dest/xcodegen/bin"
+printf '#!/bin/bash\necho "Version: 2.49.1"\n' > "$dest/xcodegen/bin/xcodegen"
+chmod +x "$dest/xcodegen/bin/xcodegen"
+exit 0
+MOCK
+cat >"$MOCK/bin/brew" <<'MOCK'
+#!/bin/bash
+echo "brew $*" >&2
 exit 0
 MOCK
 chmod +x "$MOCK"/bin/*
@@ -116,7 +143,7 @@ import sys, yaml
 out, apps = sys.argv[1], sys.argv[2]
 doc = yaml.safe_load(open('.github/workflows/ios-build.yml', encoding='utf-8')) or {}
 steps = {s.get('name'): s['run'] for s in doc['jobs']['build']['steps'] if s.get('run')}
-for name in ('Select Xcode', 'Ensure a simulator device', 'Pick destinations'):
+for name in ('Select Xcode', 'Ensure a simulator device', 'Pick destinations', 'Install XcodeGen'):
     body = steps[name].replace('/Applications', apps)
     open(f"{out}/{name.replace(' ', '_')}.sh", 'w', encoding='utf-8').write(body)
 PY
@@ -127,7 +154,8 @@ run_step() { # run_step <name> [ENV=VAL ...]
   touch ChatIOS.xcodeproj
   : >"$MOCK/state/xcode"; : >"$MOCK/state/create.log"
   export GITHUB_OUTPUT="$MOCK/work/out.txt"; : >"$GITHUB_OUTPUT"
-  export PROJECT_NAME=ChatIOS SCHEME=ChatIOS APP_NAME=AIM
+  export GITHUB_PATH="$MOCK/work/path.txt"; : >"$GITHUB_PATH"
+  export PROJECT_NAME=ChatIOS SCHEME=ChatIOS APP_NAME=AIM XCODEGEN_VERSION=2.49.1
   local kv
   for kv in "$@"; do export "$kv"; done
   bash -e "$MOCK/$name.sh" 2>&1
@@ -154,12 +182,30 @@ run_step Ensure_a_simulator_device MOCK_NO_DEVICE=1 >"$OUT" 2>&1; RC=$?
 [ -s "$MOCK/state/create.log" ] && ok "无设备时自动 simctl create" || bad "未创建模拟器"
 
 run_step Pick_destinations >"$OUT" 2>&1; RC=$?
-grep -q "^simulator=platform=iOS Simulator,id=4C16E39F" "$MOCK/work/out.txt" \
-  && ok "能选出模拟器 UDID（不把 placeholder 当 UDID）" || bad "UDID 取值错误"
+grep -q "^simulator=platform=iOS Simulator,id=1A2B3C4D" "$MOCK/work/out.txt" \
+  && ok "simctl 优先：直接取到模拟器 UDID（不把 placeholder 当 UDID）" || bad "UDID 取值错误"
 
-run_step Pick_destinations MOCK_NO_DEST=1 >"$OUT" 2>&1; RC=$?
-[ "$RC" -ne 0 ] && grep -q "所有 Xcode 都没有 iOS 模拟器 destination" "$OUT" \
+run_step Pick_destinations MOCK_NO_DEVICE=1 >"$OUT" 2>&1; RC=$?
+grep -q "^simulator=platform=iOS Simulator,id=4C16E39F" "$MOCK/work/out.txt" \
+  && ok "simctl 无设备时退回 -showdestinations 也能取到 UDID" || bad "退回逻辑没选出 UDID"
+
+run_step Pick_destinations MOCK_NO_DEVICE=1 MOCK_NO_DEST=1 >"$OUT" 2>&1; RC=$?
+[ "$RC" -ne 0 ] && grep -q "没有任何可用的 iOS 模拟器 destination" "$OUT" \
   && ok "全部无 destination 时明确失败并打印诊断" || bad "无 destination 场景未按预期失败"
+
+# XcodeGen 必须走 release zip 直下（brew 6~7 分钟是历史最大耗时点），这里用 mock 的
+# curl/unzip 验证控制流、缓存命中与 PATH 写出。
+ORIG_HOME="$HOME"
+HOME="$MOCK/home"; mkdir -p "$HOME"
+export HOME
+run_step Install_XcodeGen >"$OUT" 2>&1; RC=$?
+[ "$RC" -eq 0 ] && grep -q "Version: 2.49.1" "$OUT" \
+  && ok "XcodeGen 走 release zip 安装并可直接运行" || bad "XcodeGen 安装控制流失败"
+grep -q "brew install" "$OUT" && bad "不该回退 brew" || ok "没有回退 brew"
+grep -q "xcodegen/bin" "$MOCK/work/path.txt" && ok "已写入 GITHUB_PATH" || bad "缺少 GITHUB_PATH 写入"
+run_step Install_XcodeGen >"$OUT" 2>&1
+grep -q "命中缓存" "$OUT" && ok "第二次安装命中本地缓存" || bad "缓存未命中"
+HOME="$ORIG_HOME"; export HOME
 
 # ------------------------------------------------------------ 3. Swift 类型检查
 note "3/4 Swift 核心层类型检查"
