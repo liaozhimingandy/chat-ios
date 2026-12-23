@@ -63,6 +63,7 @@ struct SDKConversation: Decodable, Sendable {
     let groupType: Int
     let memberCount: Int
     let isSystem: Bool
+    let groupAtType: Int
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
@@ -81,6 +82,7 @@ struct SDKConversation: Decodable, Sendable {
         groupType = c.int("groupType", "group_type")
         memberCount = c.int("memberCount", "member_count")
         isSystem = c.bool("isSystem", "is_system")
+        groupAtType = c.int("groupAtType", "group_at_type")
     }
 }
 
@@ -402,11 +404,12 @@ struct SDKGroupMember: Decodable, Sendable {
 /// 发送草稿：与 Go `client.OutgoingMessageDraft` 字段一一对应。
 struct OutgoingDraft: Encodable, Sendable {
     enum Kind: String, Codable, Sendable {
-        case text, image, video, sound, file, location, quote
+        case text, atText, image, video, sound, file, location, quote, sticker, custom
     }
 
     var type: Kind
     var text: String? = nil
+    var mentions: [MentionElem]? = nil
     var path: String? = nil
     var fileName: String? = nil
     var duration: Int64? = nil
@@ -416,9 +419,25 @@ struct OutgoingDraft: Encodable, Sendable {
     var longitude: Double? = nil
     var latitude: Double? = nil
     var quoteMessage: [String: JSONValueBox]? = nil
+    var customData: String? = nil
+    var customExtension: String? = nil
+    var customDescription: String? = nil
+    var sticker: StickerPayload? = nil
+    // 位置元数据（type == .location 时使用）。坐标始终是 WGS84 原始值，
+    // coordinateSystem 只做标注；horizontalAccuracy <= 0 表示未知，不写进报文。
+    var locationName: String? = nil
+    var locationAddress: String? = nil
+    var coordinateSystem: String? = nil
+    var horizontalAccuracy: Double? = nil
+    var locationType: String? = nil
 
     static func text(_ text: String) -> OutgoingDraft {
         OutgoingDraft(type: .text, text: text)
+    }
+
+    static func atText(text: String, mentions: [MentionElem], quotedMessage: [String: Any]? = nil) -> OutgoingDraft {
+        OutgoingDraft(type: .atText, text: text, mentions: mentions,
+                      quoteMessage: quotedMessage?.mapValues { JSONValueBox(value: $0) })
     }
 
     static func image(path: String) -> OutgoingDraft {
@@ -443,26 +462,66 @@ struct OutgoingDraft: Encodable, Sendable {
                       quoteMessage: quotedMessage.mapValues { JSONValueBox(value: $0) })
     }
 
-    /// 本地草稿对应的 AIM contentType，用于发送结果只回 id 时补全展示。
+    /// Structured sticker draft. SDK Core wraps it into ContentType=110 CustomElem
+/// with Extension="sticker" and description "[表情]"; no expiring URL is carried.
+    static func sticker(payload: StickerPayload) -> OutgoingDraft {
+        OutgoingDraft(type: .sticker, sticker: payload)
+    }
+
+    /// 位置草稿：基础三字段与旧协议完全一致，其余元数据按需附带。
+    /// SDK Core 会把它们写进 LocationElem，旧客户端忽略未知字段。
+    static func location(
+        description: String,
+        latitude: Double,
+        longitude: Double,
+        name: String = "",
+        address: String = "",
+        horizontalAccuracy: Double = 0,
+        coordinateSystem: String = CoordinateSystem.wgs84,
+        locationType: String = "static"
+    ) -> OutgoingDraft {
+        OutgoingDraft(
+            type: .location,
+            description: description,
+            longitude: longitude,
+            latitude: latitude,
+            locationName: name.isEmpty ? nil : name,
+            locationAddress: address.isEmpty ? nil : address,
+            coordinateSystem: CoordinateSystem.normalize(coordinateSystem) ?? CoordinateSystem.wgs84,
+            horizontalAccuracy: horizontalAccuracy > 0 ? horizontalAccuracy : nil,
+            locationType: locationType == "live" ? "live" : "static"
+        )
+    }
+
+    /// Local draft corresponding to AIM contentType, used when send result only has ids.
     var contentTypeValue: Int {
         switch type {
         case .text: return ContentTypes.text
+        case .atText: return ContentTypes.atText
         case .image: return ContentTypes.picture
         case .video: return ContentTypes.video
         case .sound: return ContentTypes.voice
         case .file: return ContentTypes.file
         case .location: return ContentTypes.location
         case .quote: return ContentTypes.quote
+        case .sticker, .custom: return ContentTypes.custom
         }
     }
 
     /// 仅用于发送结果缺少 content 时的本地预览文本，不作为服务端消息内容。
     var localContentPreview: String {
-        text ?? fileName ?? ""
+        if type == .sticker, let sticker,
+           let data = try? JSONEncoder().encode(sticker),
+           let text = String(data: data, encoding: .utf8) {
+            return text
+        }
+        if type == .custom, let customData { return customData }
+        return text ?? fileName ?? ""
     }
 
     private enum CodingKeys: String, CodingKey {
-        case type, text, path, fileName, duration, videoType, snapshotPath, description, longitude, latitude, quoteMessage
+        case type, text, mentions, path, fileName, duration, videoType, snapshotPath, description, longitude, latitude, quoteMessage, customData, customExtension, customDescription, sticker
+        case locationName, locationAddress, coordinateSystem, horizontalAccuracy, locationType
     }
 }
 

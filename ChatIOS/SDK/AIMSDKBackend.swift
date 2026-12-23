@@ -39,7 +39,8 @@ final class AIMSDKBackend: AIMBackend, @unchecked Sendable {
             dataDir: dataDir.path,
             logLevel: 2,
             logToStdout: false,
-            engine: "remote"
+            engine: "remote",
+            tlsCaPem: server.isSecure ? AppConfig.bundledRootCAPem : nil
         )
         do {
             let created = try await AIMClient(config: config)

@@ -24,6 +24,56 @@ enum ContentTypes {
     static let deleteNotification = 2102
 }
 
+// MARK: - 群聊 @ 提及（与 SDK Core / Server 协议字段一致）
+
+enum MentionTypes {
+    static let user = "user"
+    static let all = "all"
+    static let allName = "所有人"
+    static let allTag = "AtAllTag"
+    static let maxCount = 10
+    static let schemaVersion = 1
+}
+
+/// 结构化 mention：start/length 为 UTF-16 code unit 偏移。
+struct MentionElem: Codable, Equatable, Sendable {
+    var type: String
+    var userID: String
+    var displayName: String
+    var start: Int
+    var length: Int
+    var order: Int
+
+    var isAll: Bool { type == MentionTypes.all }
+    var end: Int { start + length }
+    var label: String { isAll ? "@\(MentionTypes.allName)" : "@\(displayName)" }
+
+    init(type: String, userID: String, displayName: String, start: Int, length: Int, order: Int) {
+        self.type = type
+        self.userID = userID
+        self.displayName = displayName
+        self.start = start
+        self.length = length
+        self.order = order
+    }
+
+    init?(json: [String: Any], fallbackOrder: Int) {
+        let type = (json["type"] as? String) ?? MentionTypes.user
+        let userID = (json["userID"] as? String) ?? ""
+        let displayName = (json["displayName"] as? String) ?? ""
+        let start = (json["start"] as? Int) ?? Int((json["start"] as? NSNumber)?.intValue ?? 0)
+        let length = (json["length"] as? Int) ?? Int((json["length"] as? NSNumber)?.intValue ?? 0)
+        if type == MentionTypes.all {
+            self.init(type: type, userID: MentionTypes.allTag, displayName: MentionTypes.allName,
+                      start: start, length: length, order: (json["order"] as? Int) ?? fallbackOrder)
+        } else {
+            guard !displayName.isEmpty, start >= 0, length > 0 else { return nil }
+            self.init(type: type, userID: userID, displayName: displayName,
+                      start: start, length: length, order: (json["order"] as? Int) ?? fallbackOrder)
+        }
+    }
+}
+
 /// 发送状态。只表达客户端真实掌握的三态，不伪造“已送达/已读”。
 enum MessageStatus {
     static let sending = 1
@@ -82,10 +132,22 @@ struct ConversationItem: Identifiable, Equatable, Sendable {
     var dissolved: Bool = false
     var manualUnread: Bool = false
     var isSystem: Bool = false
+    var groupAtType: Int = 0
 
     var id: String { conversationID }
 
     var hasBadge: Bool { unreadCount > 0 || manualUnread }
+
+    /// 1/3 表示有人 @ 我，2 表示 @ 所有人，其余不展示提醒标签。
+    var mentionLabel: String {
+        switch groupAtType {
+        case 1, 3: return "[有人@我]"
+        case 2: return "[@所有人]"
+        default: return ""
+        }
+    }
+
+    var hasMentionReminder: Bool { groupAtType == 1 || groupAtType == 2 || groupAtType == 3 }
 }
 
 // MARK: - 联系人 / 群组

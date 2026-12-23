@@ -3,15 +3,16 @@ import Foundation
 /// 已解码的消息正文。渲染层只依赖这个枚举，不再直接解析 JSON。
 enum MessageBody: Equatable {
     case text(String)
+    case atText(text: String, mentions: [MentionElem], quotedSender: String, quotedText: String)
     case image(url: String, thumbURL: String, width: Int, height: Int, name: String)
     case video(url: String, thumbURL: String, duration: Int, name: String)
     case voice(url: String, duration: Int)
     case file(url: String, name: String, size: Int64, mime: String)
-    case location(latitude: Double, longitude: Double, description: String)
+    case location(LocationBody)
     case quote(text: String, quotedSender: String, quotedText: String)
     case merge(title: String, summary: [String], count: Int)
     case card(userID: String, nickname: String, faceURL: String)
-    case sticker(url: String)
+    case sticker(StickerBody)
     case callRecord(callID: String, video: Bool, status: String, outgoing: Bool, durationSeconds: Int64, endReason: String)
     case notice(label: String, detail: String)
     case unsupported(type: Int, text: String)
@@ -19,11 +20,12 @@ enum MessageBody: Equatable {
     var shortText: String {
         switch self {
         case .text(let t): return t.replacingOccurrences(of: "\n", with: " ")
+        case .atText(let t, _, _, _): return t.replacingOccurrences(of: "\n", with: " ")
         case .image: return "[图片]"
         case .video: return "[视频]"
         case .voice: return "[语音]"
         case .file(_, let name, _, _): return "[文件] \(name)"
-        case .location(_, _, let desc): return "[位置] \(desc)"
+        case .location(let body): return "[位置] \(body.title)"
         case .quote(let text, _, _):
             let t = text.replacingOccurrences(of: "\n", with: " ")
             return t.isEmpty ? "[引用消息]" : t
@@ -40,7 +42,25 @@ enum MessageBody: Equatable {
     var isVoice: Bool { if case .voice = self { return true }; return false }
     var isVideo: Bool { if case .video = self { return true }; return false }
     var isFile: Bool { if case .file = self { return true }; return false }
-    var isText: Bool { if case .text = self { return true }; return false }
+    var isText: Bool {
+        if case .text = self { return true }
+        if case .atText = self { return true }
+        return false
+    }
+    var isAtText: Bool { if case .atText = self { return true }; return false }
+
+    /// 当前消息是否命中指定用户的 @ 提醒（@所有人或明确 @ 该用户）。
+    func mentions(userID: String) -> Bool {
+        guard case .atText(_, let mentions, _, _) = self else { return false }
+        let me = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !me.isEmpty else { return false }
+        return mentions.contains { $0.isAll || $0.userID == me }
+    }
+
+    var containsAtAll: Bool {
+        guard case .atText(_, let mentions, _, _) = self else { return false }
+        return mentions.contains { $0.isAll }
+    }
 }
 
 /// AIM 消息正文解码。
@@ -138,7 +158,18 @@ enum MessageContent {
 
         case ContentTypes.atText:
             let obj = parseObject(raw)
-            return .text((obj?["text"] as? String) ?? normalizeTextPayload(raw))
+            let text = (obj?["text"] as? String) ?? normalizeTextPayload(raw)
+            let mentions = decodeMentions(text: text, obj: obj)
+            let quoted = (obj?["quoteMessage"] as? [String: Any]) ?? (obj?["message"] as? [String: Any])
+            var quotedSender = ""
+            var quotedText = ""
+            if let quoted {
+                quotedSender = (quoted["senderNickname"] as? String) ?? ""
+                let ct = (quoted["contentType"] as? Int) ?? ContentTypes.text
+                let content = (quoted["content"] as? String) ?? ""
+                quotedText = ChatMessage(clientMsgID: "", contentType: ct, content: content).body.shortText
+            }
+            return .atText(text: text, mentions: mentions, quotedSender: quotedSender, quotedText: quotedText)
 
         case ContentTypes.picture:
             let obj = unwrapMediaElem(parseObject(raw))
@@ -189,12 +220,11 @@ enum MessageContent {
             )
 
         case ContentTypes.location:
+            // 基础三字段保持历史语义，地点名/地址/坐标系/精度为可选扩展字段。
+            // 兼容 SDK 直接存平铺 locationElem 与 `{"locationElem":{...}}` 两种历史形态。
             let obj = parseObject(raw)
-            return .location(
-                latitude: double(obj?["latitude"]) ?? 0,
-                longitude: double(obj?["longitude"]) ?? 0,
-                description: (obj?["description"] as? String) ?? "位置"
-            )
+            let elem = (obj?["locationElem"] as? [String: Any]) ?? obj
+            return .location(LocationBody.decode(elem))
 
         case ContentTypes.quote:
             let obj = parseObject(raw)
@@ -228,8 +258,8 @@ enum MessageContent {
 
         case ContentTypes.custom:
             let obj = parseObject(raw)
-            if (obj?["customType"] as? String) == "sticker", let url = obj?["url"] as? String, !url.isEmpty {
-                return .sticker(url: url)
+            if let sticker = parseSticker(obj, raw: raw) {
+                return .sticker(sticker)
             }
             return .unsupported(type: type, text: (obj?["description"] as? String) ?? raw)
 
@@ -247,6 +277,52 @@ enum MessageContent {
         default:
             return .unsupported(type: type, text: raw.isEmpty ? "[暂不支持的消息类型 \(type)]" : raw)
         }
+    }
+
+    // MARK: - Sticker 解析
+
+    /// 兼容三类 Custom(110) 负载：
+    /// 1. 新协议 SDK CustomElem envelope：`{data:"<json>", extension:"sticker", description:"[表情]"}`；
+    /// 2. 旧协议顶层：`{customType:"sticker", url:"..."}`；
+    /// 3. 嵌套 `sticker` / `data` 对象。
+    private static func parseSticker(_ obj: [String: Any]?, raw: String) -> StickerBody? {
+        var candidates: [[String: Any]] = []
+        if let obj {
+            if (obj["customType"] as? String) == "sticker" { candidates.append(obj) }
+            if let dataObj = obj["data"] as? [String: Any] { candidates.append(dataObj) }
+            if let dataStr = obj["data"] as? String, let inner = parseObject(dataStr) { candidates.append(inner) }
+            if let nested = obj["sticker"] as? [String: Any] { candidates.append(nested) }
+        }
+        if candidates.isEmpty, let root = parseObject(raw),
+           (root["customType"] as? String) == "sticker" || root["assetID"] != nil {
+            candidates.append(root)
+        }
+        for candidate in candidates {
+            let type = (candidate["customType"] as? String) ?? ""
+            let assetID = (candidate["assetID"] as? String) ?? ""
+            let url = (candidate["url"] as? String) ?? ""
+            if assetID.isEmpty {
+                // Legacy minimal sticker: only url is present and top-level type is sticker.
+                guard type == "sticker", !url.isEmpty, candidate["packID"] == nil else { continue }
+                let alt = (candidate["altText"] as? String) ?? ""
+                return StickerBody(altText: alt.isEmpty ? "表情" : alt, url: url)
+            }
+            if !type.isEmpty && type != "sticker" { continue }
+            let format = (candidate["format"] as? String) ?? "png"
+            let alt = (candidate["altText"] as? String) ?? ""
+            let version = int(candidate["version"]) ?? 1
+            return StickerBody(
+                packID: (candidate["packID"] as? String) ?? "",
+                stickerID: (candidate["stickerID"] as? String) ?? "",
+                assetID: assetID,
+                format: format.isEmpty ? "png" : format,
+                thumbnail: (candidate["thumbnail"] as? String) ?? "",
+                altText: alt.isEmpty ? "表情" : alt,
+                version: max(0, version),
+                url: url
+            )
+        }
+        return nil
     }
 
     // MARK: - 撤回文案
@@ -275,6 +351,71 @@ enum MessageContent {
             actor = "群成员"
         }
         return "\(actor)撤回了一条消息"
+    }
+
+    // MARK: - @ 提及解析
+
+    /// 优先解析结构化 `mentions`；旧消息无该字段时，按 `atUserList/atUsersInfo`
+    /// 在正文中的实际位置推导展示区间（仅用于兼容展示，不反向作为发送结构）。
+    static func decodeMentions(text: String, obj: [String: Any]?) -> [MentionElem] {
+        if let list = obj?["mentions"] as? [[String: Any]], !list.isEmpty {
+            return list.enumerated().compactMap { idx, item in
+                MentionElem(json: item, fallbackOrder: idx)
+            }.sorted { $0.start < $1.start }
+        }
+        guard let obj else { return [] }
+        let atUserList = (obj["atUserList"] as? [String]) ?? []
+        let atUsersInfo = (obj["atUsersInfo"] as? [[String: Any]]) ?? []
+        var names: [String: String] = [:]
+        for info in atUsersInfo {
+            let id = (info["atUserID"] as? String) ?? (info["userID"] as? String) ?? ""
+            if id.isEmpty { continue }
+            let nick = (info["groupNickname"] as? String) ?? (info["nickname"] as? String) ?? ""
+            names[id] = nick.isEmpty ? (id == MentionTypes.allTag ? MentionTypes.allName : id) : nick
+        }
+        var targets: [(String, String)] = []
+        var seen = Set<String>()
+        for id in atUserList {
+            let normalized = id == MentionTypes.allTag ? MentionTypes.allTag : id
+            if normalized.isEmpty || !seen.insert(normalized).inserted { continue }
+            let display = names[normalized] ?? (normalized == MentionTypes.allTag ? MentionTypes.allName : normalized)
+            targets.append((normalized, display))
+        }
+        if targets.isEmpty {
+            for (id, display) in names where seen.insert(id).inserted {
+                targets.append((id, display))
+            }
+        }
+        let ns = text as NSString
+        var result: [MentionElem] = []
+        var occupied: [NSRange] = []
+        for (index, target) in targets.prefix(MentionTypes.maxCount).enumerated() {
+            let needle = "@\(target.1)"
+            var search = NSRange(location: 0, length: ns.length)
+            while search.location < ns.length {
+                let found = ns.range(of: needle, options: [], range: search)
+                if found.location == NSNotFound { break }
+                let overlaps = occupied.contains { NSIntersectionRange($0, found).length > 0 }
+                if !overlaps {
+                    occupied.append(found)
+                    let isAll = target.0 == MentionTypes.allTag
+                    result.append(MentionElem(type: isAll ? MentionTypes.all : MentionTypes.user,
+                                              userID: isAll ? MentionTypes.allTag : target.0,
+                                              displayName: isAll ? MentionTypes.allName : target.1,
+                                              start: found.location,
+                                              length: found.length,
+                                              order: index))
+                    break
+                }
+                let next = found.location + max(found.length, 1)
+                search = NSRange(location: next, length: ns.length - next)
+            }
+        }
+        return result.sorted { $0.start < $1.start }.enumerated().map { idx, item in
+            var copy = item
+            copy.order = idx
+            return copy
+        }
     }
 
     // MARK: - 报文解析辅助

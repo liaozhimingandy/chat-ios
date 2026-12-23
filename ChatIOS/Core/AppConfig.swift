@@ -2,11 +2,11 @@ import Foundation
 
 /// 服务器配置。Debug 包允许在「设置 → 服务器」里覆盖并持久化，Release 包只读取 Info.plist。
 ///
-/// 生产环境四个对外域名（与 Android / 服务端发布表一致，当前阶段使用 HTTP/WS）：
-/// - HTTP API  `http://api.aim.alsoapp.com`
-/// - WebSocket `ws://ws.aim.alsoapp.com`
-/// - 文件      `http://file.aim.alsoapp.com`
-/// - RTC       `http://rtc.aim.alsoapp.com`（LiveKit 客户端连接地址由服务端按 `ws://rtc.aim.alsoapp.com` 下发）
+/// 生产环境四个对外域名（与 Android / 服务端发布表一致，统一使用 HTTPS/WSS）：
+/// - HTTP API  `https://api.aim.alsoapp.com`
+/// - WebSocket `wss://ws.aim.alsoapp.com`
+/// - 文件      `https://file.aim.alsoapp.com`
+/// - RTC       `https://rtc.aim.alsoapp.com`（LiveKit 客户端连接地址由服务端按 `wss://rtc.aim.alsoapp.com` 下发）
 ///
 /// 其中 API 与 WebSocket 是客户端必须主动连接的入口；文件与 RTC 的实际地址由服务端下发
 /// （上传接口返回文件 URL，RTC 房间与 Token 由信令返回），客户端不做拼接，
@@ -35,7 +35,7 @@ struct ServerConfig: Codable, Equatable, Sendable {
 
 /// 应用级配置：版本号、Logto 客户端参数、默认服务器地址。
 ///
-/// 说明：当前阶段生产服务使用 HTTP/WS（Release 的 ATS 仅放行发布表中的四个域名）；
+/// 说明：生产服务统一使用 HTTPS/WSS，根证书内嵌在 App（Resources/root.crt）；
 /// Debug 默认同样指向这组域名，并额外保留 localhost 的本地调试例外；地址从 Info.plist / Info-Debug.plist 读取。
 enum AppConfig {
     static let appName = "AIM"
@@ -60,14 +60,23 @@ enum AppConfig {
         info["CFBundleIdentifier"] as? String ?? "com.alsoapp.aim"
     }
 
-    /// 当前阶段 Release/Debug 均使用发布表中的 HTTP/WS 域名；Debug 仍可在设置页覆盖。
+    /// 当前 Release/Debug 均使用发布表中的 HTTPS/WSS 域名；Debug 仍可在设置页覆盖。
     static var defaultServerConfig: ServerConfig {
         ServerConfig(
-            apiBaseURL: info["AimAPIBaseURL"] as? String ?? "http://api.aim.alsoapp.com",
-            webSocketURL: info["AimWebSocketURL"] as? String ?? "ws://ws.aim.alsoapp.com",
-            fileBaseURL: info["AimFileBaseURL"] as? String ?? "http://file.aim.alsoapp.com",
-            rtcBaseURL: info["AimRTCBaseURL"] as? String ?? "http://rtc.aim.alsoapp.com"
+            apiBaseURL: info["AimAPIBaseURL"] as? String ?? "https://api.aim.alsoapp.com",
+            webSocketURL: info["AimWebSocketURL"] as? String ?? "wss://ws.aim.alsoapp.com",
+            fileBaseURL: info["AimFileBaseURL"] as? String ?? "https://file.aim.alsoapp.com",
+            rtcBaseURL: info["AimRTCBaseURL"] as? String ?? "https://rtc.aim.alsoapp.com"
         )
+    }
+
+    /// App 内置根证书 PEM（Resources/root.crt，来源 chat/ca/root.crt），注入 Go Core 的 `tlsCaPem`。
+    static var bundledRootCAPem: String? {
+        guard let url = Bundle.main.url(forResource: "root", withExtension: "crt"),
+              let pem = try? String(contentsOf: url, encoding: .utf8),
+              !pem.isEmpty
+        else { return nil }
+        return pem
     }
 
     // MARK: - 账户中心（Logto，OIDC + PKCE）

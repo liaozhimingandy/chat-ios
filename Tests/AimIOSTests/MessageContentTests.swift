@@ -105,4 +105,45 @@ final class MessageContentTests: XCTestCase {
         XCTAssertEqual(ConversationsViewModel.preview(#"{"pictureElem":{"sourcePicture":{"url":"u"}}}"#), "[图片]")
         XCTAssertEqual(ConversationsViewModel.preview("普通文本"), "普通文本")
     }
+
+    func testAtTextStructuredMentions() {
+        let json = #"{"text":"你好 @张三 和 @所有人","mentions":[{"type":"user","userID":"u1","displayName":"张三","start":3,"length":3,"order":0},{"type":"all","userID":"AtAllTag","displayName":"所有人","start":9,"length":4,"order":1}],"atUserList":["u1","AtAllTag"]}"#
+        let body = MessageContent.decode(message(ContentTypes.atText, json))
+        guard case .atText(let text, let mentions, _, _) = body else {
+            return XCTFail("应解析为 atText")
+        }
+        XCTAssertEqual(text, "你好 @张三 和 @所有人")
+        XCTAssertEqual(mentions.count, 2)
+        XCTAssertEqual(mentions[0].userID, "u1")
+        XCTAssertEqual(mentions[0].start, 3)
+        XCTAssertEqual(mentions[0].length, 3)
+        XCTAssertTrue(mentions[1].isAll)
+        XCTAssertTrue(body.mentions(userID: "u1"))
+        XCTAssertTrue(body.mentions(userID: "other"))
+    }
+
+    func testAtTextUTF16OffsetAndLegacyFallback() {
+        let json = #"{"text":"😀 @李四 看下","atUserList":["u2"],"atUsersInfo":[{"atUserID":"u2","groupNickname":"李四"}]}"#
+        let body = MessageContent.decode(message(ContentTypes.atText, json))
+        guard case .atText(_, let mentions, _, _) = body else {
+            return XCTFail("应解析为 atText")
+        }
+        XCTAssertEqual(mentions.count, 1)
+        XCTAssertEqual(mentions[0].userID, "u2")
+        XCTAssertEqual(mentions[0].displayName, "李四")
+        XCTAssertEqual(mentions[0].start, 3)
+        XCTAssertEqual(mentions[0].length, 3)
+    }
+
+    func testConversationMentionLabel() {
+        var item = ConversationItem(conversationID: "g:1", isGroup: true, title: "群")
+        item.groupAtType = 1
+        XCTAssertEqual(item.mentionLabel, "[有人@我]")
+        item.groupAtType = 2
+        XCTAssertEqual(item.mentionLabel, "[@所有人]")
+        item.groupAtType = 3
+        XCTAssertEqual(item.mentionLabel, "[有人@我]")
+        item.groupAtType = 0
+        XCTAssertTrue(item.mentionLabel.isEmpty)
+    }
 }

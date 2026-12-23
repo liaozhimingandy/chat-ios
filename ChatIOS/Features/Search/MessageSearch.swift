@@ -37,6 +37,8 @@ extension ChatMessage {
         switch body {
         case .text(let text):
             return text
+        case .atText(let text, _, _, let quotedText):
+            return quotedText.isEmpty ? text : "\(text) \(quotedText)"
         case .quote(let text, _, let quotedText):
             return "\(text) \(quotedText)".trimmingCharacters(in: .whitespaces)
         case .image(_, _, _, _, let name):
@@ -47,8 +49,8 @@ extension ChatMessage {
             return name
         case .voice:
             return "语音"
-        case .location(_, _, let description):
-            return description
+        case .location(let body):
+            return body.title
         case .card(_, let nickname, _):
             return nickname
         case .merge(let title, _, _):

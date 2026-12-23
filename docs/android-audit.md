@@ -116,8 +116,8 @@
 
 ## 14. 构建变体与环境
 
-- `debug`：API `http://api.aim.alsoapp.com`、WS `ws://ws.aim.alsoapp.com`，允许明文（network security config）。
-- `release`：API `http://api.aim.alsoapp.com`、WS `ws://ws.aim.alsoapp.com`、文件 `http://file.aim.alsoapp.com`、RTC `http://rtc.aim.alsoapp.com`。
+- `debug`：API `https://api.aim.alsoapp.com`、WS `wss://ws.aim.alsoapp.com`，生产域名禁止明文回退（network security config）。
+- `release`：API `https://api.aim.alsoapp.com`、WS `wss://ws.aim.alsoapp.com`、文件 `https://file.aim.alsoapp.com`、RTC `https://rtc.aim.alsoapp.com`。
 - `debug` 源集含 `PreviewEntry`（预览/调试入口），`release` 为空实现。
 
 ## 15. 测试现状（Android）

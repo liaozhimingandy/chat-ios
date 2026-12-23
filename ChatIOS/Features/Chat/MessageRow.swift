@@ -10,6 +10,11 @@ struct MessageRow: View {
     let onTapVideo: () -> Void
     let onTapVoice: () -> Void
     let onTapFile: () -> Void
+    var onMentionClick: ((MentionElem) -> Void)? = nil
+    var stickerModel: ChatViewModel? = nil
+
+    /// 位置卡片的地图选择面板开关（每个气泡独立）。
+    @State private var showLocationMapChooser = false
 
     private var isMine: Bool { message.isMine(me) }
     private var body_: MessageBody { message.body }
@@ -72,16 +77,20 @@ struct MessageRow: View {
             voiceBubble(duration: duration)
         case .file(_, let name, let size, _):
             fileBubble(name: name, size: size)
-        case .location(_, _, let description):
-            textBubble(text: "📍 \(description)", secondary: true)
+        case .location(let body):
+            locationBubble(body)
         case .quote(let text, let quotedSender, let quotedText):
             quoteBubble(text: text, sender: quotedSender, quoted: quotedText)
         case .merge(let title, _, let count):
             textBubble(text: "🗂 \(title)（\(count) 条）", secondary: true)
         case .card(_, let nickname, _):
             textBubble(text: "👤 名片：\(nickname)", secondary: true)
-        case .sticker(let url):
-            stickerBubble(url: url)
+        case .sticker(let body):
+            if let stickerModel {
+                StickerBubbleView(model: stickerModel, body: body)
+            } else {
+                stickerBubble(url: body.url)
+            }
         case .callRecord(_, let video, let status, _, let duration, _):
             HStack(spacing: 6) {
                 Image(systemName: video ? "video.fill" : "phone.fill")
@@ -93,6 +102,8 @@ struct MessageRow: View {
             .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         case .text(let text):
             textBubble(text: text)
+        case .atText(let text, let mentions, let quotedSender, let quotedText):
+            atTextBubble(text: text, mentions: mentions, quotedSender: quotedSender, quotedText: quotedText)
         case .notice(let label, _):
             textBubble(text: label, secondary: true)
         case .unsupported(_, let text):
@@ -110,7 +121,63 @@ struct MessageRow: View {
             .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 
+    /// 群聊 @ 消息：引用块（如有）+ 高亮可点击的 mention 文本。
+    private func atTextBubble(text: String, mentions: [MentionElem], quotedSender: String, quotedText: String) -> some View {
+        let sorted = mentions.sorted { $0.start < $1.start }
+        var attributed = AttributedString()
+        let ns = text as NSString
+        let baseColor: Color = isMine ? .white : .primary
+        var cursor = 0
+        for (idx, mention) in sorted.enumerated() {
+            guard mention.start >= cursor, mention.end <= ns.length, mention.start <= ns.length else { continue }
+            if mention.start > cursor {
+                var plain = AttributedString(ns.substring(with: NSRange(location: cursor, length: mention.start - cursor)))
+                plain.foregroundColor = baseColor
+                attributed.append(plain)
+            }
+            var piece = AttributedString(ns.substring(with: NSRange(location: mention.start, length: mention.length)))
+            piece.foregroundColor = isMine ? Color.accentColor : Color.orange
+            piece.font = .body.bold()
+            piece.link = URL(string: "aim-mention://\(idx)")
+            attributed.append(piece)
+            cursor = mention.end
+        }
+        if cursor < ns.length {
+            var tail = AttributedString(ns.substring(with: NSRange(location: cursor, length: ns.length - cursor)))
+            tail.foregroundColor = baseColor
+            attributed.append(tail)
+        }
+        return VStack(alignment: .leading, spacing: 6) {
+            if !quotedText.isEmpty || !quotedSender.isEmpty {
+                HStack(spacing: 6) {
+                    Rectangle().fill(Color.secondary.opacity(0.35)).frame(width: 2)
+                    Text(quotedText.isEmpty ? "引用消息" : "\(quotedSender.isEmpty ? "" : quotedSender + "：")\(quotedText)")
+                        .font(.caption)
+                        .foregroundStyle(isMine ? Color.white.opacity(0.8) : Color.secondary)
+                        .lineLimit(2)
+                }
+                .padding(.vertical, 6)
+                .padding(.horizontal, 8)
+                .background(Color.black.opacity(isMine ? 0.12 : 0.04), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            Text(attributed)
+                .font(.body)
+                .textSelection(.enabled)
+                .padding(.horizontal, 12)
+                .padding(.vertical, 9)
+                .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .environment(\.openURL, OpenURLAction { url in
+                    if url.scheme == "aim-mention", let host = url.host, let idx = Int(host), idx < sorted.count {
+                        onMentionClick?(sorted[idx])
+                        return .handled
+                    }
+                    return .systemAction
+                })
+        }
+    }
+
     /// 表情（customElem / sticker）：服务端给的是图片地址，直接渲染；无地址时降级成文字占位。
+    /// 旧协议贴纸兜底（仅 url）；新协议走 StickerBubbleView 的稳定 assetID 解析链路。
     @ViewBuilder
     private func stickerBubble(url: String) -> some View {
         if let link = URL(string: url), !url.isEmpty {
@@ -252,6 +319,86 @@ struct MessageRow: View {
 
     private var background: Color {
         isMine ? Color.accentColor : Color(.secondarySystemGroupedBackground)
+    }
+
+    /// 位置卡片：地点名/地址/坐标与精度。没有地图瓦片，也不会因为地址解析失败而不可用。
+    @ViewBuilder
+    private func locationBubble(_ body: LocationBody) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top, spacing: 6) {
+                Image(systemName: "mappin.circle.fill")
+                    .font(.system(size: 16))
+                Text(body.title)
+                    .font(.subheadline.weight(.medium))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+            }
+
+            let address = body.effectiveAddress
+            if !address.isEmpty && address != body.title {
+                Text(address)
+                    .font(.caption)
+                    .opacity(0.75)
+                    .lineLimit(2)
+                    .multilineTextAlignment(.leading)
+                    .padding(.leading, 22)
+            }
+
+            HStack(spacing: 8) {
+                ZStack {
+                    Circle()
+                        .fill((isMine ? Color.white : Color.accentColor).opacity(0.18))
+                        .frame(width: body.coarse ? 30 : 22, height: body.coarse ? 30 : 22)
+                    Image(systemName: "location.fill")
+                        .font(.system(size: 11))
+                        .foregroundStyle(isMine ? Color.white : Color.accentColor)
+                }
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(body.hasValidCoordinate ? body.coordinatesText : "坐标不可用")
+                        .font(.caption.weight(.medium))
+                    Text("\(body.accuracyText) · \(body.coordinateSystem)")
+                        .font(.caption2)
+                        .opacity(0.7)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "map")
+                    .font(.system(size: 14))
+                    .opacity(0.8)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(
+                (isMine ? Color.white : Color.accentColor).opacity(0.12),
+                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+            )
+
+            if body.coarse {
+                Text("该位置为粗略定位，可能不够准确")
+                    .font(.caption2)
+                    .opacity(0.75)
+            }
+
+            Text("点击用地图 App 查看")
+                .font(.caption2)
+                .opacity(0.6)
+        }
+        .foregroundStyle(isMine ? Color.white : Color.primary)
+        .padding(.horizontal, 12)
+        .padding(.vertical, 10)
+        .frame(maxWidth: 240, alignment: .leading)
+        .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .contentShape(Rectangle())
+        .onTapGesture { showLocationMapChooser = body.hasValidCoordinate }
+        .confirmationDialog("选择地图", isPresented: $showLocationMapChooser, titleVisibility: .visible) {
+            ForEach(MapLauncher.options(latitude: body.latitude, longitude: body.longitude,
+                                        title: body.title, address: body.effectiveAddress)) { option in
+                Button("\(option.label)（\(option.subtitle)）") { MapLauncher.open(option) }
+            }
+            Button("复制坐标") {
+                MapLauncher.copyCoordinates(latitude: body.latitude, longitude: body.longitude)
+            }
+            Button("取消", role: .cancel) {}
+        }
     }
 
     @ViewBuilder

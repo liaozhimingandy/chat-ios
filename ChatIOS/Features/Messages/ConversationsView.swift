@@ -209,6 +209,11 @@ struct ConversationRow: View {
                             .font(.footnote)
                             .foregroundStyle(.red)
                     }
+                    if !item.mentionLabel.isEmpty {
+                        Text(item.mentionLabel)
+                            .font(.footnote)
+                            .foregroundStyle(.red)
+                    }
                     Text(item.preview.isEmpty ? "暂无消息" : item.preview)
                         .font(.footnote)
                         .foregroundStyle(.secondary)

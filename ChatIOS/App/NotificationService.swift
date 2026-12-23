@@ -35,9 +35,14 @@ final class NotificationService {
         guard settings.notificationsEnabled, authorized else { return }
         for message in messages where message.sendID != activeUserID && !message.isNotice {
             let content = UNMutableNotificationContent()
-            let title = message.senderNickname.isEmpty ? message.sendID : message.senderNickname
-            content.title = title
-            content.body = settings.notificationPreview ? message.preview : "你收到一条新消息"
+            let sender = message.senderNickname.isEmpty ? message.sendID : message.senderNickname
+            let mentioned = message.body.mentions(userID: activeUserID)
+            content.title = mentioned ? "\(sender)（有人@你）" : sender
+            if settings.notificationPreview {
+                content.body = mentioned ? "@你：\(message.preview)" : message.preview
+            } else {
+                content.body = mentioned ? "有人在群里 @ 了你" : "你收到一条新消息"
+            }
             if settings.notificationSound { content.sound = .default }
             content.userInfo = [
                 "conversation_id": ConversationIDResolver.resolve(message: message, me: activeUserID),

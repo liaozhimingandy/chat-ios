@@ -50,6 +50,15 @@
 	<string>保存图片到相册需要写入权限</string>
 	<key>NSContactsUsageDescription</key>
 	<string>添加好友时可以使用通讯录信息（仅在你授权后）</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>发送位置消息时需要使用你的当前位置（仅在使用 App 期间，可随时撤销）</string>
+	<key>LSApplicationQueriesSchemes</key>
+	<array>
+		<string>comgooglemaps</string>
+		<string>baidumap</string>
+		<string>iosamap</string>
+		<string>qqmap</string>
+	</array>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>连接本地开发服务器需要访问本地网络</string>
 	<key>UIBackgroundModes</key>
@@ -73,48 +82,14 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<!-- 当前阶段生产服务使用 HTTP/WS，仅放行发布表中的四个 AIM 域名。 -->
-	<key>NSAppTransportSecurity</key>
-	<dict>
-		<key>NSExceptionDomains</key>
-		<dict>
-			<key>api.aim.alsoapp.com</key>
-			<dict>
-				<key>NSExceptionAllowsInsecureHTTPLoads</key>
-				<true/>
-				<key>NSIncludesSubdomains</key>
-				<true/>
-			</dict>
-			<key>ws.aim.alsoapp.com</key>
-			<dict>
-				<key>NSExceptionAllowsInsecureHTTPLoads</key>
-				<true/>
-				<key>NSIncludesSubdomains</key>
-				<true/>
-			</dict>
-			<key>file.aim.alsoapp.com</key>
-			<dict>
-				<key>NSExceptionAllowsInsecureHTTPLoads</key>
-				<true/>
-				<key>NSIncludesSubdomains</key>
-				<true/>
-			</dict>
-			<key>rtc.aim.alsoapp.com</key>
-			<dict>
-				<key>NSExceptionAllowsInsecureHTTPLoads</key>
-				<true/>
-				<key>NSIncludesSubdomains</key>
-				<true/>
-			</dict>
-		</dict>
-	</dict>
+	<!-- 生产服务统一使用 HTTPS/WSS，采用系统默认 ATS 严格策略，不放开任何明文例外。 -->
 	<key>AimAPIBaseURL</key>
-	<string>http://api.aim.alsoapp.com</string>
+	<string>https://api.aim.alsoapp.com</string>
 	<key>AimWebSocketURL</key>
-	<string>ws://ws.aim.alsoapp.com</string>
+	<string>wss://ws.aim.alsoapp.com</string>
 	<key>AimFileBaseURL</key>
-	<string>http://file.aim.alsoapp.com</string>
+	<string>https://file.aim.alsoapp.com</string>
 	<key>AimRTCBaseURL</key>
-	<string>http://rtc.aim.alsoapp.com</string>
+	<string>https://rtc.aim.alsoapp.com</string>
 </dict>
 </plist>

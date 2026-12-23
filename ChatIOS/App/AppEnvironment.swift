@@ -46,6 +46,7 @@ final class AppEnvironment: ObservableObject {
     let callHistory: CallHistoryStore
     let callManager: CallManager
     let notifications: NotificationService
+    let stickers: StickerRepository
 
     @Published var toast: String?
     @Published var unreadMessages: Int = 0
@@ -63,6 +64,7 @@ final class AppEnvironment: ObservableObject {
         self.settings = settings
         self.callHistory = history
         self.auth = auth
+        self.stickers = StickerRepository(settings: settings, auth: auth)
         self.notifications = NotificationService(settings: settings)
         self.callManager = CallManager(backend: auth.backend, auth: auth, settings: settings, history: history)
 

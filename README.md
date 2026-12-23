@@ -118,11 +118,12 @@ APPLE_BUNDLE_ID
 
 | 项 | Debug | Release |
 | --- | --- | --- |
-| API | `http://api.aim.alsoapp.com` | `http://api.aim.alsoapp.com` |
-| WebSocket | `ws://ws.aim.alsoapp.com` | `ws://ws.aim.alsoapp.com` |
-| 文件 | `http://file.aim.alsoapp.com`（仅标识） | `http://file.aim.alsoapp.com`（仅标识） |
-| RTC | `http://rtc.aim.alsoapp.com`（仅标识） | `http://rtc.aim.alsoapp.com`（仅标识） |
-| ATS | 放行发布表四个域名 + `localhost`（`Info-Debug.plist`） | 仅放行发布表四个域名（当前使用 HTTP/WS） |
+| API | `https://api.aim.alsoapp.com` | `https://api.aim.alsoapp.com` |
+| WebSocket | `wss://ws.aim.alsoapp.com` | `wss://ws.aim.alsoapp.com` |
+| 文件 | `https://file.aim.alsoapp.com`（仅标识） | `https://file.aim.alsoapp.com`（仅标识） |
+| RTC | `https://rtc.aim.alsoapp.com`（仅标识） | `https://rtc.aim.alsoapp.com`（仅标识） |
+| ATS | 严格 ATS，仅保留 `localhost` / 本地网络调试例外（`Info-Debug.plist`） | 严格 ATS，无任何明文例外 |
+| 根证书 | 内置 `ChatIOS/Resources/root.crt`（来源 `chat/ca/root.crt`），用于 HTTPS 校验与 Go Core `tlsCaPem` | 同左 |
 | 账户中心 | `https://account.alsoapp.com/`，clientId `tgepy9wjp0tufuwnkl4o7` | 同上 |
 | 回调 | `com.alsoapp.aim.auth.logto://callback` | 同上 |
 
@@ -136,7 +137,7 @@ Debug 还支持在「我的 → 通用 → 服务器」里临时改地址（只�
 - Token/会话存 Keychain（`AimKeychain`），不写 UserDefaults。
 - 每个 AIM 账号有稳定的 `localAccountID`（首次登录生成后固定），本地目录、通话记录、Outbox 都按它隔离。
 - 设备 ID 首次安装生成后存 Keychain，重装/重连/刷新 Token 都不变。
-- Release 仅放行发布表中的四个 AIM 明文域名，不全局关闭 ATS、不关闭 TLS 校验；后续启用 HTTPS 后改为严格 ATS。
+- 生产服务统一使用 HTTPS/WSS，Release 采用严格 ATS，不放开任何明文例外；HTTPS 校验信任系统 CA 与 App 内置根证书，不关闭 TLS 校验。
 
 ## 已知限制
 

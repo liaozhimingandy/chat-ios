@@ -12,7 +12,7 @@ struct APIEnvelope: Decodable {
 ///
 /// 说明：
 /// - 每个请求都带 `operationID` 头，AIM Server 的全局中间件要求 POST 必须携带；
-/// - 不做任何 TLS 降级；Release 配置只允许 HTTPS（见 Info.plist 的 ATS 配置）；
+/// - 不做任何 TLS 降级；默认与生产代理均要求 HTTPS/WSS，HTTPS 校验信任系统 CA 与内置根证书；
 /// - 审计/日志不打印 token 与请求体敏感字段。
 final class HTTPClient: @unchecked Sendable {
     private let session: URLSession
@@ -23,7 +23,7 @@ final class HTTPClient: @unchecked Sendable {
         config.timeoutIntervalForResource = timeout + 15
         config.waitsForConnectivity = false
         config.httpAdditionalHeaders = ["Accept": "application/json"]
-        session = URLSession(configuration: config)
+        session = URLSession(configuration: config, delegate: AimServerTrustDelegate.shared, delegateQueue: nil)
     }
 
     struct RawResponse {
@@ -63,6 +63,31 @@ final class HTTPClient: @unchecked Sendable {
                                retryable: status >= 500)
             }
             return RawResponse(statusCode: status, body: data, json: json)
+        } catch let error as AimError {
+            throw error
+        } catch let error as URLError {
+            throw AimError.network(Self.describe(error), retryable: true)
+        } catch {
+            throw AimError.network("网络异常：\(error.localizedDescription)", retryable: true)
+        }
+    }
+
+    /// 下载二进制资源（贴纸原图/缩略图）。签名 URL 本身已带访问控制，可不传 bearer。
+    func download(url: URL, bearer: String? = nil) async throws -> Data {
+        var request = URLRequest(url: url)
+        request.httpMethod = "GET"
+        request.setValue(UUID().uuidString, forHTTPHeaderField: "operationID")
+        if let bearer, !bearer.isEmpty {
+            request.setValue("Bearer \(bearer)", forHTTPHeaderField: "Authorization")
+            request.setValue(bearer, forHTTPHeaderField: "token")
+        }
+        do {
+            let (data, response) = try await session.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+            guard (200..<300).contains(status) else {
+                throw AimError(kind: .network, message: "资源下载失败 HTTP \(status)", retryable: status >= 500)
+            }
+            return data
         } catch let error as AimError {
             throw error
         } catch let error as URLError {

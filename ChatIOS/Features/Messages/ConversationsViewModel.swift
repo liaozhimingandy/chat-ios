@@ -94,7 +94,8 @@ final class ConversationsViewModel: ObservableObject {
             failed: false,
             dissolved: raw.groupType > 0,
             manualUnread: false,
-            isSystem: raw.isSystem
+            isSystem: raw.isSystem,
+            groupAtType: raw.groupAtType
         )
     }
 
@@ -127,6 +128,7 @@ final class ConversationsViewModel: ObservableObject {
             try await backend.markConversationRead(conversationID: item.conversationID)
             if let idx = items.firstIndex(where: { $0.conversationID == item.conversationID }) {
                 items[idx].unreadCount = 0
+                items[idx].groupAtType = 0
             }
             await env.refreshBadges()
         } catch {
@@ -171,6 +173,9 @@ final class ConversationsViewModel: ObservableObject {
             items[idx].preview = message.preview
             items[idx].previewTime = message.sendTime
             items[idx].unreadCount += 1
+            if message.sendID != me && message.body.mentions(userID: me) {
+                items[idx].groupAtType = message.isGroup ? (message.body.containsAtAll ? 2 : 1) : items[idx].groupAtType
+            }
             let updated = items[idx]
             items.remove(at: idx)
             items.insert(updated, at: 0)

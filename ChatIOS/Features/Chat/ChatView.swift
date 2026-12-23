@@ -17,6 +17,7 @@ struct ChatView: View {
     @State private var showPhotoPicker = false
     @State private var showCamera = false
     @State private var showDocumentPicker = false
+    @State private var showLocationPicker = false
     @State private var videoURL: URL?
     @State private var previewImage: String?
     @State private var showForward = false
@@ -26,6 +27,8 @@ struct ChatView: View {
     @State private var showSearch = false
     @State private var showGroupInfo = false
     @State private var confirmClear = false
+    @State private var mentionProfile: MentionProfileTarget?
+    @State private var showStickerPanel = false
     @FocusState private var inputFocused: Bool
 
     init(target: ChatTarget) {
@@ -43,6 +46,11 @@ struct ChatView: View {
                 selectionBar
             } else {
                 inputBar
+                if showStickerPanel {
+                    StickerPanelView(model: model)
+                        .frame(height: 290)
+                        .transition(.move(edge: .bottom))
+                }
             }
         }
         .background(settings.chatBackground.color ?? Color(.systemBackground))
@@ -109,6 +117,13 @@ struct ChatView: View {
                 Task { await send(file: url) }
             }
         }
+        .sheet(isPresented: $showLocationPicker) {
+            // 进入即取当前定位，用户只需确认；发送后关闭面板回到聊天。
+            LocationPickerView { fix in
+                showLocationPicker = false
+                Task { await model.sendLocation(fix) }
+            }
+        }
         .sheet(item: Binding(
             get: { videoURL.map(MediaPreview.init) },
             set: { if $0 == nil { videoURL = nil } }
@@ -119,7 +134,13 @@ struct ChatView: View {
             get: { previewImage.map(MediaPreview.init(urlString:)) },
             set: { if $0 == nil { previewImage = nil } }
         )) { preview in
-            ImagePreviewSheet(urlString: preview.url.absoluteString)
+            ImagePreviewSheet(urlString: preview.url.absoluteString,
+                              onFavoriteOriginal: {
+                                  Task { await model.addChatImageAsSticker(imageURL: preview.url.absoluteString, thumbURL: "", sourceType: "original_image") }
+                              },
+                              onConvertSticker: {
+                                  Task { await model.addChatImageAsSticker(imageURL: preview.url.absoluteString, thumbURL: "", sourceType: "custom_sticker") }
+                              })
         }
         .sheet(isPresented: $showForward) {
             ForwardPickerView { destination in
@@ -150,6 +171,10 @@ struct ChatView: View {
             if model.target.isGroup {
                 GroupDetailView(groupID: model.target.groupID, groupName: model.title)
             }
+        }
+        .sheet(item: $mentionProfile) { target in
+            MentionProfileView(userID: target.id)
+                .presentationDetents([.medium])
         }
         .confirmationDialog("清空聊天记录？", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("清空并删除会话", role: .destructive) {
@@ -210,7 +235,15 @@ struct ChatView: View {
                                     onTapImage: { if model.isSelecting { model.toggleSelection(message) } else { previewImage = imageURL(of: message) } },
                                     onTapVideo: { if model.isSelecting { model.toggleSelection(message) } else { videoURL = URL(string: videoURLString(of: message)) } },
                                     onTapVoice: { if model.isSelecting { model.toggleSelection(message) } else { playVoice(message) } },
-                                    onTapFile: { if model.isSelecting { model.toggleSelection(message) } else { openFile(message) } }
+                                    onTapFile: { if model.isSelecting { model.toggleSelection(message) } else { openFile(message) } },
+                                    onMentionClick: { mention in
+                                        if mention.isAll {
+                                            env.toast = "你 @ 了所有人"
+                                        } else if !mention.userID.isEmpty {
+                                            mentionProfile = MentionProfileTarget(id: mention.userID)
+                                        }
+                                    },
+                                    stickerModel: model
                                 )
                                 .allowsHitTesting(!model.isSelecting)
                             }
@@ -241,7 +274,10 @@ struct ChatView: View {
                 }
             }
             .onChange(of: inputFocused) { focused in
-                if focused { scrollToBottom(proxy) }
+                if focused {
+                    showStickerPanel = false
+                    scrollToBottom(proxy)
+                }
             }
             .onAppear { scrollToBottom(proxy, animated: false) }
         }
@@ -268,6 +304,9 @@ struct ChatView: View {
 
     private var inputBar: some View {
         VStack(spacing: 6) {
+            if model.target.isGroup && model.mentionPickerOpen {
+                mentionPicker
+            }
             if let quoted = model.quoted {
                 HStack(spacing: 8) {
                     Rectangle().fill(Color.accentColor).frame(width: 3)
@@ -294,10 +333,23 @@ struct ChatView: View {
                 recordingBar
             } else {
                 HStack(alignment: .bottom, spacing: 8) {
+                    if model.target.isGroup {
+                        Button {
+                            model.beginMention()
+                            inputFocused = true
+                        } label: {
+                            Text("@")
+                                .font(.system(size: 20, weight: .medium))
+                                .frame(width: 26, height: 34)
+                                .foregroundStyle(.secondary)
+                        }
+                        .accessibilityLabel("提及群成员")
+                    }
                     Menu {
                         Button { showPhotoPicker = true } label: { Label("相册", systemImage: "photo.on.rectangle") }
                         Button { showCamera = true } label: { Label("拍照", systemImage: "camera") }
                         Button { showDocumentPicker = true } label: { Label("文件", systemImage: "folder") }
+                        Button { showLocationPicker = true } label: { Label("位置", systemImage: "location") }
                     } label: {
                         Image(systemName: "plus.circle.fill")
                             .font(.system(size: 26))
@@ -312,11 +364,23 @@ struct ChatView: View {
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
                             .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .onChange(of: model.draftText) { _ in
+                                model.onDraftChanged()
+                            }
                         Button {
                             Task { await startRecording() }
                         } label: {
                             Image(systemName: "mic.fill").font(.system(size: 18)).foregroundStyle(.secondary)
                         }
+                        Button {
+                            inputFocused = false
+                            withAnimation(.easeOut(duration: 0.18)) { showStickerPanel.toggle() }
+                        } label: {
+                            Image(systemName: showStickerPanel ? "keyboard" : "face.smiling")
+                                .font(.system(size: 20))
+                                .foregroundStyle(showStickerPanel ? Color.accentColor : Color.secondary)
+                        }
+                        .accessibilityLabel("表情")
                     }
 
                     Button {
@@ -333,6 +397,54 @@ struct ChatView: View {
             }
         }
         .background(.bar)
+    }
+
+    /// 群聊 @ 成员选择条：显示在输入栏上方，支持按输入关键词过滤。
+    private var mentionPicker: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                if model.canMentionAll && (model.mentionQuery.isEmpty || "所有人".contains(model.mentionQuery)) {
+                    Button {
+                        model.selectMentionAll()
+                    } label: {
+                        VStack(spacing: 4) {
+                            ZStack {
+                                Circle().fill(Color.orange.opacity(0.16)).frame(width: 38, height: 38)
+                                Text("@").font(.headline).foregroundStyle(.orange)
+                            }
+                            Text("所有人")
+                                .font(.caption2)
+                                .lineLimit(1)
+                        }
+                        .frame(width: 50)
+                    }
+                    .buttonStyle(.plain)
+                }
+                ForEach(model.mentionCandidates) { member in
+                    Button {
+                        model.selectMention(member)
+                    } label: {
+                        VStack(spacing: 4) {
+                            AvatarView(url: member.faceURL, name: member.displayName, size: 38)
+                            Text(member.displayName)
+                                .font(.caption2)
+                                .lineLimit(1)
+                                .frame(width: 52)
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+                if !model.canMentionAll && model.mentionCandidates.isEmpty {
+                    Text("暂无可 @ 的群成员")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 8)
+                }
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+        }
+        .background(Color(.secondarySystemBackground))
     }
 
     private var canSend: Bool {
@@ -449,6 +561,27 @@ struct ChatView: View {
                 inputFocused = true
             } label: { Label("引用", systemImage: "quote.bubble") }
 
+            if case .image(let url, let thumb, _, _, _) = message.body {
+                Button {
+                    Task { await model.addChatImageAsSticker(imageURL: url, thumbURL: thumb, sourceType: "original_image") }
+                } label: { Label("收藏原图", systemImage: "photo.badge.plus") }
+                Button {
+                    Task { await model.addChatImageAsSticker(imageURL: url, thumbURL: thumb, sourceType: "custom_sticker") }
+                } label: { Label("转换为自定义表情", systemImage: "face.smiling") }
+            }
+            if case .sticker(let sticker) = message.body, sticker.hasStableAsset {
+                Button {
+                    let asset = StickerAsset(
+                        assetID: sticker.assetID, packID: sticker.packID, stickerID: sticker.stickerID,
+                        altText: sticker.altText, format: sticker.format, version: sticker.version,
+                        thumbnail: sticker.thumbnail
+                    )
+                    Task { await model.toggleStickerFavorite(asset) }
+                } label: {
+                    Label(model.isStickerFavorite(sticker.assetID) ? "取消收藏表情" : "收藏表情", systemImage: "star")
+                }
+            }
+
             Button {
                 forwardMessage = message
                 showForward = true
@@ -559,6 +692,49 @@ struct ChatView: View {
     }
 }
 
+// MARK: - 被 @ 成员资料
+
+struct MentionProfileTarget: Identifiable {
+    let id: String
+}
+
+struct MentionProfileView: View {
+    @EnvironmentObject private var env: AppEnvironment
+    @Environment(\.dismiss) private var dismiss
+    let userID: String
+    @State private var user: AimUser?
+    @State private var loading = true
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 12) {
+                AvatarView(url: user?.faceURL ?? "", name: user?.displayName ?? userID, size: 64)
+                Text(user?.displayName ?? userID)
+                    .font(.headline)
+                Text(userID)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                if loading { ProgressView() }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(.systemGroupedBackground))
+            .navigationTitle("成员资料")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                }
+            }
+            .task {
+                defer { loading = false }
+                if let list = try? await env.auth.backend.usersInfo(ids: [userID]) {
+                    user = list.first
+                }
+            }
+        }
+    }
+}
+
 // MARK: - 辅助 Sheet
 
 struct MediaPreview: Identifiable {
@@ -592,6 +768,8 @@ struct VideoPlayerSheet: View {
 
 struct ImagePreviewSheet: View {
     let urlString: String
+    var onFavoriteOriginal: (() -> Void)? = nil
+    var onConvertSticker: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var scale: CGFloat = 1
 
@@ -624,6 +802,36 @@ struct ImagePreviewSheet: View {
                     .font(.title2)
                     .foregroundStyle(.white.opacity(0.85))
                     .padding(16)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if onFavoriteOriginal != nil || onConvertSticker != nil {
+                HStack(spacing: 12) {
+                    if let onFavoriteOriginal {
+                        Button {
+                            onFavoriteOriginal()
+                            dismiss()
+                        } label: {
+                            Label("收藏原图", systemImage: "photo.badge.plus")
+                                .font(.footnote.weight(.medium))
+                                .padding(.horizontal, 14).padding(.vertical, 9)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                    }
+                    if let onConvertSticker {
+                        Button {
+                            onConvertSticker()
+                            dismiss()
+                        } label: {
+                            Label("转为自定义表情", systemImage: "face.smiling")
+                                .font(.footnote.weight(.medium))
+                                .padding(.horizontal, 14).padding(.vertical, 9)
+                                .background(.ultraThinMaterial, in: Capsule())
+                        }
+                    }
+                }
+                .foregroundStyle(.white)
+                .padding(.bottom, 28)
             }
         }
     }
