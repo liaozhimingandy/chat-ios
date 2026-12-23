@@ -54,7 +54,13 @@ extension Notification.Name {
 }
 
 /// 全 App 级别的浏览器承载视图。
+///
+/// 必须挂在根部（`RootView` 上），否则 `LinkRouter` 发出去的打开请求没人接，
+/// 表现为「点链接没反应」。
 struct BrowserHost: ViewModifier {
+    @EnvironmentObject private var env: AppEnvironment
+    @EnvironmentObject private var settings: AppSettings
+
     @State private var url: URL?
 
     func body(content: Content) -> some View {
@@ -67,7 +73,13 @@ struct BrowserHost: ViewModifier {
                     .ignoresSafeArea()
             }
             .onReceive(NotificationCenter.default.publisher(for: .aimOpenBrowser)) { notification in
-                if let target = notification.object as? URL { url = target }
+                guard let target = notification.object as? URL else { return }
+                // 明文 HTTP 默认拦截：先看设置里的开关，再决定开不开
+                if target.scheme?.lowercased() == "http", !settings.allowCleartextWeb {
+                    env.toast = "已阻止明文 HTTP 链接，可在「通用 → 网络与网页」中允许"
+                    return
+                }
+                url = target
             }
     }
 }

@@ -7,6 +7,7 @@ struct ChatView: View {
     @EnvironmentObject private var events: IMEventHub
     @EnvironmentObject private var calls: CallManager
     @EnvironmentObject private var auth: AuthRepository
+    @EnvironmentObject private var settings: AppSettings
 
     @StateObject private var model: ChatViewModel
     @StateObject private var audio = VoicePlayer()
@@ -37,7 +38,7 @@ struct ChatView: View {
             }
             inputBar
         }
-        .background(Color(.systemBackground))
+        .background(settings.chatBackground.color ?? Color(.systemBackground))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -429,7 +430,7 @@ struct ChatView: View {
 
     private func playVoice(_ message: ChatMessage) {
         guard case .voice(let url, _) = message.body, let link = URL(string: url) else { return }
-        audio.toggle(messageID: message.id, url: link)
+        audio.toggle(messageID: message.id, url: link, earpiece: settings.earpieceMode)
     }
 
     private func imageURL(of message: ChatMessage) -> String {

@@ -56,6 +56,12 @@ final class CallHistoryStore: ObservableObject {
         persist()
     }
 
+    /// 删除单条记录（对齐 Android 通话记录的长按删除）。
+    func remove(callID: String) {
+        entries.removeAll { $0.callID == callID }
+        persist()
+    }
+
     func entries(with userID: String) -> [CallHistoryEntry] {
         entries.filter { $0.peerID == userID || $0.groupID == userID }
     }

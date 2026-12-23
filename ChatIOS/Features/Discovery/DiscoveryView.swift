@@ -20,25 +20,34 @@ struct InvitePayload: Identifiable {
 struct DiscoveryView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var auth: AuthRepository
+    @EnvironmentObject private var settings: AppSettings
 
     @State private var showScanner = false
     @State private var showMyQR = false
     @State private var scanError: String?
     @State private var invitePayload: InvitePayload?
 
+    private var showScan: Bool { !settings.isDiscoveryHidden(DiscoveryManageView.scanKey) }
+
     var body: some View {
         NavigationStack {
             List {
                 Section {
-                    Button {
-                        showScanner = true
-                    } label: {
-                        SettingsRow(title: "扫一扫", subtitle: "扫码添加好友 / 确认网页登录", icon: "qrcode.viewfinder", iconTint: .blue)
+                    if showScan {
+                        Button {
+                            showScanner = true
+                        } label: {
+                            SettingsRow(title: "扫一扫", subtitle: "扫码添加好友 / 确认网页登录", icon: "qrcode.viewfinder", iconTint: .blue)
+                        }
                     }
                     Button {
                         showMyQR = true
                     } label: {
                         SettingsRow(title: "我的二维码", subtitle: "让别人扫码加你为好友", icon: "qrcode", iconTint: .green)
+                    }
+                } footer: {
+                    if !showScan {
+                        Text("扫一扫已在「设置 → 通用 → 发现页管理」中关闭。")
                     }
                 }
 

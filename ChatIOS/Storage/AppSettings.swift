@@ -22,6 +22,32 @@ enum AppearanceMode: String, CaseIterable, Identifiable {
     }
 }
 
+/// 聊天背景（与 Android 的三个预设一致）。
+enum ChatBackground: String, CaseIterable, Identifiable {
+    case system
+    case light
+    case dark
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .system: return "默认"
+        case .light: return "浅色"
+        case .dark: return "深色"
+        }
+    }
+
+    /// 需要显式底色时用它；`system` 交给系统背景。
+    var color: Color? {
+        switch self {
+        case .system: return nil
+        case .light: return Color(red: 0.94, green: 0.94, blue: 0.96)
+        case .dark: return Color(red: 0.11, green: 0.11, blue: 0.12)
+        }
+    }
+}
+
 /// 全局设置（与账号无关）：服务器地址、外观、通知偏好。
 ///
 /// 服务器地址只在 Debug 包可改；Release 包始终使用 Info.plist 内的生产配置，
@@ -50,6 +76,30 @@ final class AppSettings: ObservableObject {
         didSet { defaults.set(autoDownloadWifiOnly, forKey: Keys.autoDownloadWifi) }
     }
 
+    /// 聊天字号倍率（0.85～1.30）。关怀模式开启时统一按 1.30 生效。
+    @Published var fontScale: Double {
+        didSet { defaults.set(fontScale, forKey: Keys.fontScale) }
+    }
+    /// 关怀模式：放大字号到 130%，与 Android「通用 → 显示 → 关怀模式」对应。
+    @Published var careMode: Bool {
+        didSet { defaults.set(careMode, forKey: Keys.careMode) }
+    }
+    /// 听筒模式：语音消息默认走听筒播放。
+    @Published var earpieceMode: Bool {
+        didSet { defaults.set(earpieceMode, forKey: Keys.earpieceMode) }
+    }
+    /// 允许打开明文 HTTP 网页（默认关闭）。
+    @Published var allowCleartextWeb: Bool {
+        didSet { defaults.set(allowCleartextWeb, forKey: Keys.allowCleartext) }
+    }
+    @Published var chatBackground: ChatBackground {
+        didSet { defaults.set(chatBackground.rawValue, forKey: Keys.chatBackground) }
+    }
+    /// 发现页被隐藏的入口 key（对应 Android「发现页管理」）。
+    @Published var hiddenDiscoveryItems: [String] {
+        didSet { defaults.set(hiddenDiscoveryItems, forKey: Keys.hiddenDiscovery) }
+    }
+
     private let defaults: UserDefaults
 
     private enum Keys {
@@ -60,6 +110,12 @@ final class AppSettings: ObservableObject {
         static let incomingCallRingtone = "settings.call.ringtone"
         static let autoDownloadWifi = "settings.media.wifiOnly"
         static let debugServer = "settings.debug.server"
+        static let fontScale = "settings.display.fontScale"
+        static let careMode = "settings.display.careMode"
+        static let earpieceMode = "settings.chat.earpiece"
+        static let allowCleartext = "settings.web.cleartext"
+        static let chatBackground = "settings.chat.background"
+        static let hiddenDiscovery = "settings.discovery.hidden"
     }
 
     init(defaults: UserDefaults = .standard) {
@@ -77,6 +133,41 @@ final class AppSettings: ObservableObject {
         notificationPreview = defaults.object(forKey: Keys.notificationPreview) as? Bool ?? true
         incomingCallRingtone = defaults.object(forKey: Keys.incomingCallRingtone) as? Bool ?? true
         autoDownloadWifiOnly = defaults.object(forKey: Keys.autoDownloadWifi) as? Bool ?? true
+        let storedScale = defaults.object(forKey: Keys.fontScale) as? Double ?? 1.0
+        fontScale = min(max(storedScale, 0.85), 1.30)
+        careMode = defaults.object(forKey: Keys.careMode) as? Bool ?? false
+        earpieceMode = defaults.object(forKey: Keys.earpieceMode) as? Bool ?? false
+        allowCleartextWeb = defaults.object(forKey: Keys.allowCleartext) as? Bool ?? false
+        chatBackground = ChatBackground(rawValue: defaults.string(forKey: Keys.chatBackground) ?? "") ?? .system
+        hiddenDiscoveryItems = defaults.stringArray(forKey: Keys.hiddenDiscovery) ?? []
+    }
+
+    /// 实际生效的字号倍率：关怀模式优先级最高。
+    var effectiveFontScale: Double { careMode ? 1.30 : fontScale }
+
+    /// 把倍率映射成 Dynamic Type 档位，交给系统做整体缩放。
+    var dynamicTypeSize: DynamicTypeSize {
+        let scale = effectiveFontScale
+        switch scale {
+        case ..<0.95: return .small
+        case ..<1.06: return .large
+        case ..<1.14: return .xLarge
+        case ..<1.22: return .xxLarge
+        case ..<1.29: return .xxxLarge
+        default: return .accessibility1
+        }
+    }
+
+    func isDiscoveryHidden(_ key: String) -> Bool {
+        hiddenDiscoveryItems.contains(key)
+    }
+
+    func setDiscovery(_ key: String, hidden: Bool) {
+        if hidden {
+            if !hiddenDiscoveryItems.contains(key) { hiddenDiscoveryItems.append(key) }
+        } else {
+            hiddenDiscoveryItems.removeAll { $0 == key }
+        }
     }
 
     private func persistServer() {

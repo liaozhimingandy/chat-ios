@@ -24,7 +24,7 @@ ChatIOS/
   Components/   通用 UI 组件
   Resources/    Assets.xcassets（App 图标）、Info.plist（Release 严格 ATS）、Info-Debug.plist（本地开发例外）
 Tests/AimIOSTests/   纯逻辑单测（无网络、无 UI）
-docs/          Android 审计、迁移对照表、SDK 能力缺口、二维码/邀请说明、图标说明
+docs/          Android 审计、迁移对照表、功能核对、SDK 能力缺口、二维码/邀请说明、图标说明
 .github/workflows/ios-build.yml
 ```
 

@@ -140,15 +140,24 @@ final class VoicePlayer: NSObject, ObservableObject, AVAudioPlayerDelegate {
     @Published private(set) var playingID: String?
     private var player: AVAudioPlayer?
 
-    func toggle(messageID: String, url: URL) {
+    func toggle(messageID: String, url: URL, earpiece: Bool = false) {
         if playingID == messageID {
             stop()
             return
         }
         stop()
         do {
-            try AVAudioSession.sharedInstance().setCategory(.playback, mode: .default)
-            try AVAudioSession.sharedInstance().setActive(true)
+            let session = AVAudioSession.sharedInstance()
+            let canRecord = AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
+            if earpiece && canRecord {
+                // 听筒模式：走 playAndRecord + voiceChat，并强制不外放
+                try session.setCategory(.playAndRecord, mode: .voiceChat, options: [])
+                try session.overrideOutputAudioPort(.none)
+            } else {
+                try session.setCategory(.playback, mode: .default)
+                try session.overrideOutputAudioPort(.speaker)
+            }
+            try session.setActive(true)
             let player = try AVAudioPlayer(contentsOf: url)
             player.delegate = self
             player.prepareToPlay()

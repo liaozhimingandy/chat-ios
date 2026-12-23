@@ -11,6 +11,7 @@ struct AccountSecurityView: View {
     @State private var error: String?
     @State private var confirmLogoutAll = false
     @State private var revokedCount: Int?
+    @State private var syncing = false
 
     var body: some View {
         List {
@@ -20,6 +21,21 @@ struct AccountSecurityView: View {
                 KeyValueRow(label: "凭证过期时间",
                             value: auth.session.map { Formatters.chatTimestamp($0.expiresAtMs) } ?? "-")
                 KeyValueRow(label: "本机设备 ID", value: auth.deviceIdentity.deviceID)
+            }
+
+            Section {
+                Button {
+                    Task { await syncProfile() }
+                } label: {
+                    HStack {
+                        Label("从账户中心同步资料", systemImage: "arrow.triangle.2.circlepath")
+                        Spacer()
+                        if syncing { ProgressView() }
+                    }
+                }
+                .disabled(syncing)
+            } footer: {
+                Text("用账户中心（Logto）的昵称与头像覆盖 AIM 上的资料，适合在账户中心改过名之后同步。")
             }
 
             Section {
@@ -89,6 +105,19 @@ struct AccountSecurityView: View {
                 Task { await logoutAll() }
             }
             Button("取消", role: .cancel) {}
+        }
+    }
+
+    private func syncProfile() async {
+        syncing = true
+        defer { syncing = false }
+        do {
+            let text = try await auth.syncProfileFromAccountCenter()
+            error = nil
+            revokedCount = nil
+            env.toast = text
+        } catch {
+            self.error = error.asAimError.displayMessage
         }
     }
 
@@ -218,6 +247,11 @@ struct PrivacyView: View {
                     BlacklistView()
                 } label: {
                     SettingsRow(title: "黑名单", icon: "hand.raised.fill", iconTint: .red)
+                }
+                NavigationLink {
+                    PermissionSettingsView()
+                } label: {
+                    SettingsRow(title: "权限管理", icon: "checkmark.shield.fill", iconTint: .teal)
                 }
             } footer: {
                 Text("加入黑名单后，对方无法给你发送好友申请。")
@@ -355,7 +389,7 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         List {
-            Section("外观") {
+            Section {
                 Picker("主题", selection: $settings.appearance) {
                     ForEach(AppearanceMode.allCases) { mode in
                         Text(mode.label).tag(mode)
@@ -364,23 +398,42 @@ struct GeneralSettingsView: View {
             }
 
             Section {
-                Toggle("仅在 Wi-Fi 下自动下载媒体", isOn: $settings.autoDownloadWifiOnly)
+                NavigationLink("字体大小") { FontSizeView() }
+                Toggle("关怀模式", isOn: $settings.careMode)
+            } header: {
+                Text("显示")
             } footer: {
-                Text("图片、语音、视频与文件默认在打开时下载。")
+                Text("关怀模式会统一放大字号到 130%，便于长辈阅读；关闭后恢复手动设置的字体大小。")
             }
 
-            Section("存储") {
+            Section {
+                Toggle("仅在 Wi-Fi 下自动下载媒体", isOn: $settings.autoDownloadWifiOnly)
+                Toggle("允许打开明文网页", isOn: $settings.allowCleartextWeb)
+            } header: {
+                Text("网络与网页")
+            } footer: {
+                Text("图片、语音、视频与文件默认在打开时下载。明文 HTTP 不加密传输，内容可能被窃听或篡改，默认关闭。")
+            }
+
+            Section {
+                NavigationLink("发现页管理") { DiscoveryManageView() }
+            }
+
+            Section {
                 HStack {
                     Text("临时文件占用")
                     Spacer()
                     Text(cacheSize).foregroundStyle(.secondary)
                 }
+                NavigationLink("存储空间") { StorageSettingsView() }
                 Button(role: .destructive) {
                     clearCache()
                 } label: {
                     Label(cleared ? "已清理" : "清理临时文件", systemImage: "trash")
                 }
                 .disabled(cleared)
+            } header: {
+                Text("存储")
             }
 
             Section {
@@ -529,6 +582,13 @@ struct CallHistoryView: View {
                         .buttonStyle(.borderless)
                     }
                 }
+                .swipeActions(edge: .trailing) {
+                    Button(role: .destructive) {
+                        callHistory.remove(callID: entry.callID)
+                    } label: {
+                        Label("删除", systemImage: "trash")
+                    }
+                }
             }
         }
         .navigationTitle("通话记录")
@@ -590,6 +650,12 @@ struct AboutView: View {
                 KeyValueRow(label: "WebSocket", value: settings.server.webSocketURL)
                 KeyValueRow(label: "IM Core", value: auth.backend.isLinked ? "AIM SDK（Go Core）" : "未链接")
                 KeyValueRow(label: "Bundle ID", value: AppConfig.bundleIdentifier)
+            }
+
+            Section {
+                NavigationLink("用户协议") { TermsView() }
+                NavigationLink("隐私政策") { PrivacyPolicyView() }
+                NavigationLink("权限管理") { PermissionSettingsView() }
             }
 
             Section {
