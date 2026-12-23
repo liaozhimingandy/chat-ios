@@ -60,7 +60,7 @@ python3 scripts/inspect-sdk.py sdk                                        # 状�
 python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0     # 官方校验器，逐切片打平台/架构/minos
 ```
 
-`inspect-sdk.py` 是 CI（`.github/workflows/ios-build.yml` 的 `verify-sdk` job）与
+`inspect-sdk.py` 是 CI（`.github/workflows/ios-build.yml` 的 `gate` job（`Inspect SDK package` 步骤））与
 `generate-project.sh --with-sdk` 的共同入口：`invalid` 时拒绝链接
 （链接一个平台不对的二进制，报错会出现在很远的地方，很难查）。
 

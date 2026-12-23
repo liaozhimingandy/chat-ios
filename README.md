@@ -66,9 +66,20 @@ python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0   # 官方
 
 | Job | 触发 | 内容 |
 | --- | --- | --- |
-| `verify-sdk` | push / PR / 手动 | 用 `scripts/inspect-sdk.py`（内部调用发布包自带 `sdk/verify-artifact.py`）校验 `sdk/AIMCore.xcframework` 的切片平台/架构/最低系统，输出 `none`/`device`/`full` 与 SDK 版本 |
-| `build` | push / PR / 手动 | 选择 Xcode、XcodeGen 生成工程、解析 SwiftPM 依赖、Debug 编译、单元测试（`.xcresult`）、Release 编译、未签名 `.xcarchive`、产物上传 |
+| `gate` | push / PR / 手动 | 多 ref 去重（tag > main > master > develop）+ 用 `scripts/inspect-sdk.py`（内部调用发布包自带 `sdk/verify-artifact.py`）校验 `sdk/AIMCore.xcframework` 的切片平台/架构/最低系统，输出 `none`/`device`/`full` 与 SDK 版本 |
+| `build`（Build & Test） | push / PR / 手动 | 选择 Xcode、XcodeGen 生成工程、解析 SwiftPM 依赖、Debug 编译、单元测试（`.xcresult`）与日志上传 |
+| `archive` | push / PR / 手动 | 与 `build` **并行**：XcodeGen 生成工程、`xcodebuild archive` 直接产出 Release 未签名 `.xcarchive`（不再单独跑一遍 Release 编译），校验完整性并上传 |
 | `signed-ipa` | push / PR / 手动 | 仅当配置签名 Secrets 时导入证书、签名归档、导出 IPA（产出明确标为 IPA，不和无签名归档混谈） |
+
+构建耗时要点（同一台 `macos-15-intel`，从约 31 分钟降到 12 分钟量级）：
+
+- XcodeGen 用官方 release zip 直下（2MB 级）并缓存到 `~/.xcodegen/<version>`，不再 `brew install`（那一步实测 6~9 分钟）；brew 仅在下载失败时兜底且关闭 auto-update。
+- Debug 编译/单测与 Release 归档拆成两个并行 job，不再串行等最慢的一步。
+- 去掉重复的 `Build Release`：`xcodebuild archive` 本身就会编 Release。
+- 模拟器 destination 优先从 `xcrun simctl` 取（毫秒级），只有取不到才退回 `-showdestinations`（要加载工程并解析 SwiftPM，约 80 秒）。
+- `COMPILER_INDEX_STORE_ENABLE=NO`（CI 不需要索引库），归档步骤加 `-quiet` 压缩日志体积。
+- 删掉纯留痕的 `-showBuildSettings` 步骤（约 30 秒）与独立的 `verify-sdk` job（并入 `gate`）。
+- 想再快一倍可把仓库变量 `IOS_RUNNER` 设为 `macos-15`（arm64），代价是排队更久、可能被取消。
 
 SDK 状态决定行为：`full`（含模拟器切片）→ 带 SDK 编译并跑测试；
 `device`（仅真机切片）→ 带 SDK 编译/归档，单测退回不链接 SDK；

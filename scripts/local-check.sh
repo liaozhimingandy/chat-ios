@@ -153,6 +153,8 @@ run_step() { # run_step <name> [ENV=VAL ...]
   rm -rf "$MOCK/work"; mkdir -p "$MOCK/work"; cd "$MOCK/work" || return 1
   touch ChatIOS.xcodeproj
   : >"$MOCK/state/xcode"; : >"$MOCK/state/create.log"
+  # 清掉上一步可能残留的 MOCK_* 开关：run_step 是函数，export 会留在当前 shell 里
+  unset MOCK_NO_DEVICE MOCK_NO_DEST MOCK_NO_RUNTIME
   export GITHUB_OUTPUT="$MOCK/work/out.txt"; : >"$GITHUB_OUTPUT"
   export GITHUB_PATH="$MOCK/work/path.txt"; : >"$GITHUB_PATH"
   export PROJECT_NAME=ChatIOS SCHEME=ChatIOS APP_NAME=AIM XCODEGEN_VERSION=2.49.1
