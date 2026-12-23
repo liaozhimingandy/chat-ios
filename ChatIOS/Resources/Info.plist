@@ -73,9 +73,48 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
+	<!-- 当前阶段生产服务使用 HTTP/WS，仅放行发布表中的四个 AIM 域名。 -->
+	<key>NSAppTransportSecurity</key>
+	<dict>
+		<key>NSExceptionDomains</key>
+		<dict>
+			<key>api.aim.alsoapp.com</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+			<key>ws.aim.alsoapp.com</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+			<key>file.aim.alsoapp.com</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+			<key>rtc.aim.alsoapp.com</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+		</dict>
+	</dict>
 	<key>AimAPIBaseURL</key>
-	<string>https://api-im.alsoapp.com</string>
+	<string>http://api.aim.alsoapp.com</string>
 	<key>AimWebSocketURL</key>
-	<string>wss://api-ws.alsoapp.com</string>
+	<string>ws://ws.aim.alsoapp.com</string>
+	<key>AimFileBaseURL</key>
+	<string>http://file.aim.alsoapp.com</string>
+	<key>AimRTCBaseURL</key>
+	<string>http://rtc.aim.alsoapp.com</string>
 </dict>
 </plist>

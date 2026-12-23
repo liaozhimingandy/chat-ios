@@ -19,17 +19,25 @@
 | 发现页管理 | `DiscoveryManageScreen`（扫一扫开关） | `DiscoveryManageView`，`DiscoveryView` 按开关渲染 |
 | 通话记录单条删除 | 长按删除 | `CallHistoryView` 左滑删除 + `CallHistoryStore.remove(callID:)` |
 | 允许打开明文网页 | `GeneralSettingsScreen` | 通用 → 网络与网页（开关持久化） |
+| 聊天内「查找聊天记录」 | `ChatScreen` 对话框 + `HistoryFilter` | `Features/Search/ChatSearchView.swift`，聊天页右上放大镜；结果点按跳回原消息并高亮 |
+| 多选 + 批量转发 / 批量删除 | `ChatScreen` 多选态 | 长按菜单「多选」→ 底部操作条（转发 / 删除 / 取消） |
+| 群通话邀请成员 | `GroupCallPicker` + `inviteToGroupCall` | `Features/Calls/GroupCallInviteView.swift` + `CallManager.inviteMembers` |
+
+### 聊天记录搜索的数据来源
+
+`AIMSDKBackend.searchHistory` 按游标向上翻页调 `im.history`，而 Core 的 `im.history`
+走的是 `GetAdvancedHistoryMessageList`，读的是 SDK 自己维护的**本地消息库**（`dataDir/aim/accounts/<id>/`），
+所以在客户端过滤关键词即可做到离线检索：不联网、也不假称服务端全文搜索。
+扫描上限 300 条、结果上限 200 条（与 Android `maxScan = 300` / `take(200)` 同口径）。
 
 ## 2. 仍缺（需要 SDK / 服务端 / 平台能力）
 
 | 能力 | Android 实现 | iOS 现状 | 缺什么 |
 | --- | --- | --- | --- |
-| 消息全文搜索 | Android 也仅本地过滤，标注「暂不支持全文搜索」 | 同上，仅搜标题 | AIM Server 无消息搜索接口 |
-| 聊天内「查找聊天记录」 | `ChatScreen` 内搜索当前会话 | 未实现 | 同上；且 iOS 侧消息只按页拉取，无本地索引 |
-| 多选 + 批量转发 / 批量删除 | `ChatScreen` 多选态 | 单条长按菜单（复制/引用/转发/撤回/删除/重发） | 纯 UI 工作，未在本轮范围 |
+| 跨会话消息全文搜索 | Android 也只做单会话内检索 | 单会话内已支持（见上表），不跨会话扫描 | 跨会话需要服务端检索接口，客户端逐会话翻页代价不可接受 |
 | 位置消息发送 | 地图选点后发送 `locationElem` | 只解析与展示，无发送入口 | 需要地图 SDK 与选点页 |
 | 名片消息发送 | 选好友后发送 `cardElem` | 只解析与展示 | 需要好友选择器（数据已具备） |
-| 群通话邀请成员 | `GroupCallPicker` + `inviteToGroupCall` | 无入口 | SDK 已有 `inviteToGroupCall`，只缺 UI |
+| 图片 / 文件转发 | 支持 | 只支持文本转发 | 需要服务端提供消息转发接口，客户端不复制媒体链接伪转发 |
 | 通话最小化（浮窗） | `CallScreen` 最小化 | 通话为全屏 cover | iOS 需要画中画 / 浮窗方案，成本高 |
 | 应用内更新 | `AppUpdate` 拉服务端版本 | 无 | iOS 只能走 App Store，不做侧载 |
 | 浏览器内核 | WebView + 下载 / 权限拦截 / 明文告警 | SFSafariViewController | 平台差异：系统浏览器更安全，不照搬 |

@@ -2,8 +2,9 @@ import SwiftUI
 
 /// 全局搜索：好友、群聊、已加载会话。
 ///
-/// 与 Android 的搜索页口径一致——只做本地过滤（好友 / 群 / 会话标题），
-/// 不做消息全文检索：AIM Server 目前没有提供消息搜索接口，客户端不伪造搜索结果。
+/// 与 Android 的搜索页口径一致——这一层只做本地过滤（好友 / 群 / 会话标题）。
+/// 消息全文检索按会话进行，入口在聊天页的放大镜（`ChatSearchView`），
+/// 检索范围是本机已同步并持久化的消息，不假称服务端全文搜索。
 struct GlobalSearchView: View {
     @EnvironmentObject private var auth: AuthRepository
     @Environment(\.dismiss) private var dismiss
@@ -106,7 +107,7 @@ struct GlobalSearchView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     } footer: {
-                        Text("当前只搜索好友、群聊和已加载的会话，暂不支持消息全文搜索。")
+                        Text("这里搜索好友、群聊和会话；消息内容请进入对应聊天后用右上角放大镜「查找聊天记录」。")
                     }
                 } else if !hasResult && !loading {
                     Section {

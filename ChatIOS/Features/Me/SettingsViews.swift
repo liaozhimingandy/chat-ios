@@ -508,6 +508,15 @@ struct ServerSettingsView: View {
                 KeyValueRow(label: "SDK 状态", value: auth.backend.isLinked ? "已链接" : "未链接")
                 KeyValueRow(label: "平台标识", value: "\(AppConfig.defaultIOSPlatformID) (iOS)")
             }
+
+            Section {
+                KeyValueRow(label: "文件域名", value: settings.server.fileBaseURL ?? "-")
+                KeyValueRow(label: "RTC 域名", value: settings.server.rtcBaseURL ?? "-")
+            } header: {
+                Text("由服务端下发")
+            } footer: {
+                Text("文件与 RTC 域名不在客户端拼接：上传地址由上传接口返回，RTC 房间与 Token 由信令返回。这里仅展示当前环境的标识，便于排障对照。")
+            }
         }
         .navigationTitle("服务器")
         .navigationBarTitleDisplayMode(.inline)
@@ -525,7 +534,11 @@ struct ServerSettingsView: View {
             error = "地址格式不正确"
             return
         }
-        settings.server = ServerConfig(apiBaseURL: apiTrimmed, webSocketURL: wsTrimmed)
+        settings.server = ServerConfig(apiBaseURL: apiTrimmed,
+                                       webSocketURL: wsTrimmed,
+                                       fileBaseURL: settings.server.fileBaseURL,
+                                       rtcBaseURL: settings.server.rtcBaseURL)
+
         Task { await auth.bootstrap() }
         #else
         error = "Release 构建不允许切换服务器"
@@ -648,6 +661,8 @@ struct AboutView: View {
             Section("运行环境") {
                 KeyValueRow(label: "API", value: settings.server.apiBaseURL)
                 KeyValueRow(label: "WebSocket", value: settings.server.webSocketURL)
+                KeyValueRow(label: "文件", value: settings.server.fileBaseURL ?? "-")
+                KeyValueRow(label: "RTC", value: settings.server.rtcBaseURL ?? "-")
                 KeyValueRow(label: "IM Core", value: auth.backend.isLinked ? "AIM SDK（Go Core）" : "未链接")
                 KeyValueRow(label: "Bundle ID", value: AppConfig.bundleIdentifier)
             }

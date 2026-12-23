@@ -75,14 +75,35 @@
 	</array>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
-	<!-- Debug 专用：允许访问本地 AIM Server（http/ws）。Release 配置不含任何 ATS 例外。 -->
+	<!-- Debug 专用：当前生产服务使用 HTTP/WS，额外放行发布表中的四个 AIM 域名与 localhost。 -->
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>
 		<true/>
 		<key>NSExceptionDomains</key>
 		<dict>
-			<key>192.168.0.105</key>
+			<key>api.aim.alsoapp.com</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+			<key>ws.aim.alsoapp.com</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+			<key>file.aim.alsoapp.com</key>
+			<dict>
+				<key>NSExceptionAllowsInsecureHTTPLoads</key>
+				<true/>
+				<key>NSIncludesSubdomains</key>
+				<true/>
+			</dict>
+			<key>rtc.aim.alsoapp.com</key>
 			<dict>
 				<key>NSExceptionAllowsInsecureHTTPLoads</key>
 				<true/>
@@ -99,8 +120,13 @@
 		</dict>
 	</dict>
 	<key>AimAPIBaseURL</key>
-	<string>http://192.168.0.105:10002</string>
+	<string>http://api.aim.alsoapp.com</string>
 	<key>AimWebSocketURL</key>
-	<string>ws://192.168.0.105:10001</string>
+	<string>ws://ws.aim.alsoapp.com</string>
+	<!-- 文件/RTC 域名仅作环境标识与展示，实际上传地址与 RTC Token 由 AIM Server 下发。 -->
+	<key>AimFileBaseURL</key>
+	<string>http://file.aim.alsoapp.com</string>
+	<key>AimRTCBaseURL</key>
+	<string>http://rtc.aim.alsoapp.com</string>
 </dict>
 </plist>

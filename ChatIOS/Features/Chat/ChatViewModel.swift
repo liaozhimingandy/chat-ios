@@ -18,6 +18,11 @@ final class ChatViewModel: ObservableObject {
     @Published private(set) var groupInfo: GroupInfo?
     @Published private(set) var members: [GroupMember] = []
     @Published private(set) var peerName: String = ""
+    /// 从搜索结果跳转过来时短暂高亮的消息 id。
+    @Published private(set) var highlightID: String?
+    /// 多选态：进入后点击消息是勾选而不是其他操作。
+    @Published private(set) var isSelecting = false
+    @Published private(set) var selectedIDs: Set<String> = []
 
     let target: ChatTarget
     private weak var env: AppEnvironment?
@@ -230,20 +235,104 @@ final class ChatViewModel: ObservableObject {
     }
 
     func forward(_ message: ChatMessage, to destination: ChatTarget) async {
-        do {
-            let draft: OutgoingDraft
-            switch message.body {
-            case .text(let text):
-                draft = .text(text)
-            default:
-                throw AimError.closed("当前只支持转发文本消息；图片/文件转发需要服务端提供消息转发接口")
+        let result = await forward([message], to: destination)
+        if result.sent > 0, let env { env.toast = "已转发给 \(destination.title)" }
+        if result.failed > 0 && result.sent == 0 {
+            errorMessage = "转发失败：当前只支持转发文本消息，图片/文件需要服务端提供消息转发接口"
+        }
+    }
+
+    /// 批量转发（多选）。返回成功/失败条数，失败的多为图片、文件等暂不支持转发的内容。
+    @discardableResult
+    func forward(_ messages: [ChatMessage], to destination: ChatTarget) async -> (sent: Int, failed: Int) {
+        var sent = 0
+        var failed = 0
+        for message in messages {
+            guard case .text(let text) = message.body else {
+                failed += 1
+                continue
             }
-            _ = try await backend.sendMessage(draft,
-                                              recvID: destination.isGroup ? "" : destination.peerID,
-                                              groupID: destination.groupID)
-            if let env { env.toast = "已转发给 \(destination.title)" }
-        } catch {
-            errorMessage = error.asAimError.displayMessage
+            do {
+                _ = try await backend.sendMessage(.text(text),
+                                                  recvID: destination.isGroup ? "" : destination.peerID,
+                                                  groupID: destination.groupID)
+                sent += 1
+            } catch {
+                failed += 1
+                if sent == 0 { errorMessage = error.asAimError.displayMessage }
+            }
+        }
+        return (sent, failed)
+    }
+
+    // MARK: - 多选
+
+    var selectedMessages: [ChatMessage] {
+        messages.filter { selectedIDs.contains($0.id) }
+    }
+
+    func beginSelection(with message: ChatMessage) {
+        isSelecting = true
+        selectedIDs = [message.id]
+    }
+
+    func toggleSelection(_ message: ChatMessage) {
+        guard isSelecting else { return }
+        if selectedIDs.contains(message.id) {
+            selectedIDs.remove(message.id)
+        } else {
+            selectedIDs.insert(message.id)
+        }
+        if selectedIDs.isEmpty { isSelecting = false }
+    }
+
+    func endSelection() {
+        isSelecting = false
+        selectedIDs = []
+    }
+
+    /// 批量转发已选消息，结束后退出多选态。
+    func forwardSelected(to destination: ChatTarget) async {
+        let list = selectedMessages
+        guard !list.isEmpty else { return }
+        endSelection()
+        let result = await forward(list, to: destination)
+        if result.sent > 0, let env { env.toast = "已转发 \(result.sent) 条给 \(destination.title)" }
+        if result.failed > 0 {
+            errorMessage = "\(result.failed) 条消息暂不支持转发（当前仅支持文本）"
+        }
+    }
+
+    /// 批量删除（仅本机列表移除；服务端无单条删除接口，不伪造）。
+    func deleteSelected() {
+        let ids = selectedIDs
+        guard !ids.isEmpty else { return }
+        messages.removeAll { ids.contains($0.id) }
+        endSelection()
+    }
+
+    // MARK: - 搜索结果定位
+
+    /// 跳到某条消息：必要时向上翻页直到把它加载进列表，然后短暂高亮。
+    func focusOn(_ message: ChatMessage) async {
+        if !messages.contains(where: { $0.id == message.id }) {
+            var pages = 0
+            while !messages.contains(where: { $0.id == message.id }), !isAtEnd, pages < 40 {
+                let firstID = messages.first?.id
+                await loadOlder()
+                if messages.first?.id == firstID { break }
+                pages += 1
+            }
+        }
+        guard messages.contains(where: { $0.id == message.id }) else {
+            errorMessage = "这条消息还没同步到本机，请先在聊天中向上加载更多消息后再搜索"
+            return
+        }
+        let focusID = message.id
+        highlightID = focusID
+        Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 2_400_000_000)
+            if self?.highlightID == focusID { self?.highlightID = nil }
         }
     }
 
