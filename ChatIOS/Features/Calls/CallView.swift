@@ -5,6 +5,8 @@ struct CallView: View {
     @EnvironmentObject private var env: AppEnvironment
     @Environment(\.dismiss) private var dismiss
 
+    @State private var showInvite = false
+
     var body: some View {
         ZStack {
             background
@@ -25,11 +27,25 @@ struct CallView: View {
                         .padding(.horizontal, 24)
                         .padding(.bottom, 8)
                 }
+                if let notice = calls.noticeText {
+                    Text(notice)
+                        .font(.footnote)
+                        .foregroundStyle(.green.opacity(0.9))
+                        .padding(.bottom, 8)
+                }
                 controls
             }
             .padding(.vertical, 24)
         }
         .statusBarHidden(false)
+        .sheet(isPresented: $showInvite) {
+            if let session = calls.session, session.isGroup, !session.groupID.isEmpty {
+                GroupCallInviteView(groupID: session.groupID,
+                                    excludedUserIDs: Set(session.participants.map { $0.userID })) { userIDs in
+                    Task { await calls.inviteMembers(userIDs) }
+                }
+            }
+        }
         .onAppear { UIApplication.shared.isIdleTimerDisabled = true }
         .onDisappear { UIApplication.shared.isIdleTimerDisabled = false }
     }
@@ -144,6 +160,11 @@ struct CallView: View {
                         }
                         toggleButton(title: "扬声器", icon: calls.speakerOn ? "speaker.wave.2.fill" : "ear.fill", active: calls.speakerOn) {
                             Task { await calls.setSpeaker(!calls.speakerOn) }
+                        }
+                        if calls.session?.isGroup == true {
+                            toggleButton(title: "邀请", icon: "person.badge.plus", active: true) {
+                                showInvite = true
+                            }
                         }
                     }
                     controlButton(title: "挂断", icon: "phone.down.fill", tint: .red) {

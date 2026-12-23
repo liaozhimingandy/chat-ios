@@ -29,6 +29,10 @@ final class AIMUnavailableBackend: AIMBackend, @unchecked Sendable {
     func history(conversationID: String, startClientMsgID: String, count: Int) async throws -> MessagePage {
         throw fail("历史消息")
     }
+    func searchHistory(conversationID: String, keyword: String, filter: HistoryFilter,
+                       maxScan: Int) async throws -> [ChatMessage] {
+        throw fail("聊天记录搜索")
+    }
     func sendText(recvID: String, groupID: String, text: String) async throws -> ChatMessage { throw fail("发送消息") }
     func sendMessage(_ draft: OutgoingDraft, recvID: String, groupID: String) async throws -> ChatMessage {
         throw fail("发送消息")

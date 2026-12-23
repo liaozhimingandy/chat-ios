@@ -34,6 +34,11 @@ protocol AIMBackend: AnyObject, Sendable {
     // 会话与消息
     func conversations() async throws -> [SDKConversation]
     func history(conversationID: String, startClientMsgID: String, count: Int) async throws -> MessagePage
+    /// 在本地已持久化的聊天记录里检索（不走服务端全文搜索）。
+    ///
+    /// Core 的 `im.history` 读的是 SDK 自己维护的本地消息表，因此这里按游标向上翻页、
+    /// 在客户端过滤关键词即可做到离线检索，不需要联网也不需要服务端提供搜索接口。
+    func searchHistory(conversationID: String, keyword: String, filter: HistoryFilter, maxScan: Int) async throws -> [ChatMessage]
     func sendText(recvID: String, groupID: String, text: String) async throws -> ChatMessage
     func sendMessage(_ draft: OutgoingDraft, recvID: String, groupID: String) async throws -> ChatMessage
     func revokeMessage(conversationID: String, clientMsgID: String) async throws

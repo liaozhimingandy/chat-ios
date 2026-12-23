@@ -68,6 +68,8 @@ final class CallManager: NSObject, ObservableObject {
     @Published private(set) var speakerOn = true
     @Published private(set) var mediaState: String = ""
     @Published private(set) var errorText: String?
+    /// 非错误的操作反馈（例如“已邀请 2 位成员”）。
+    @Published private(set) var noticeText: String?
 
     private let backend: AIMBackend
 
@@ -135,6 +137,7 @@ final class CallManager: NSObject, ObservableObject {
         session = nil
         mediaState = ""
         errorText = nil
+        noticeText = nil
     }
 
     // MARK: - 单聊通话
@@ -239,6 +242,31 @@ final class CallManager: NSObject, ObservableObject {
             beginPolling()
         } catch {
             fail(error.asAimError)
+        }
+    }
+
+    /// 群通话进行中邀请成员（Android 的「邀请入会」）。
+    ///
+    /// 只做信令透传：能否邀请、是否需要审批、被邀请人是否收到推送都由服务端决定，
+    /// 这里不做本地判断，只把服务端返回的“已邀请成功的 userID 列表”反馈给调用方。
+    @discardableResult
+    func inviteMembers(_ userIDs: [String]) async -> [String] {
+        guard let current = session, current.isGroup, !current.callID.isEmpty else {
+            errorText = "当前不在群通话中，无法邀请成员"
+            return []
+        }
+        do {
+            let invited = try await backend.inviteToGroupCall(callID: current.callID, userIDs: userIDs)
+            errorText = nil
+            if !invited.isEmpty {
+                noticeText = "已邀请 \(invited.count) 位成员"
+            } else if userIDs.isEmpty {
+                noticeText = nil
+            }
+            return invited
+        } catch {
+            errorText = error.asAimError.displayMessage
+            return []
         }
     }
 

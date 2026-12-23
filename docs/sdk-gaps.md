@@ -26,11 +26,15 @@
   与 Android 的转发语义不完全一致。
 - 建议：`im.forwardMessage{conversationIDs:[], clientMsgIDs:[]}`，由 Core 直接复用服务端消息体。
 
-## SDK-GAP-03（P2）无全局消息搜索
+## SDK-GAP-03（P2）无全局消息搜索（会话内检索已用本地翻页实现）
 
-- 协议无 `im.search`，`im.history` 只能按会话游标翻页。
-- 影响：iOS 只有会话列表本地过滤与会话内向上翻页；Android 的 `feature/search` 也未做全量检索。
-- 建议：`im.searchMessages{keyword, conversationID?, limit, cursor}`。
+- 统一协议没有 `im.search`：Core 的 `SearchLocalMessages` 只存在于 legacy `aim_sdk` 层，
+  且是 callback 式 API，统一绑定（`aim_unified_call`）没有把它包成同步方法，`im.invoke` 传 nil 回调也调不通。
+- 现状做法：`AIMSDKBackend.searchHistory` 按游标翻 `im.history`（读本地消息库）后在客户端过滤，
+  单会话内可离线检索（`ChatSearchView`），扫描上限 300 条、结果上限 200 条。
+- 影响：跨会话全文搜索仍需逐会话翻页，代价不可接受，因此没有做。
+- 建议：Core 在统一层补 `im.searchMessages{keyword, conversationID?, pageIndex, count}`，
+  直接复用 `core.Conversation.SearchLocalMessages`（同步返回 `SearchLocalMessagesCallback`）。
 
 ## SDK-GAP-04（P2）服务端删除消息缺失
 

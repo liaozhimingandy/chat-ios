@@ -20,7 +20,7 @@ ChatIOS/
   Network/      HTTP 信封、账户中心/AIM 认证接口、Token Broker
   Auth/         Logto OIDC + PKCE、会话管理、设备身份
   Storage/      Keychain、多账号会话库、设置、通话记录
-  Features/     Messages / Chat / Contacts / Discovery / Me / Calls / Browser / QR（邀请二维码）
+  Features/     Messages / Chat / Contacts / Discovery / Me / Calls / Browser / QR（邀请二维码）/ Search（全局与聊天记录检索）
   Components/   通用 UI 组件
   Resources/    Assets.xcassets（App 图标）、Info.plist（Release 严格 ATS）、Info-Debug.plist（本地开发例外）
 Tests/AimIOSTests/   纯逻辑单测（无网络、无 UI）
@@ -118,11 +118,16 @@ APPLE_BUNDLE_ID
 
 | 项 | Debug | Release |
 | --- | --- | --- |
-| API | `http://192.168.0.105:10002` | `https://api-im.alsoapp.com` |
-| WebSocket | `ws://192.168.0.105:10001` | `wss://api-ws.alsoapp.com` |
-| ATS | 仅对 `192.168.0.105` / `localhost` 开例外（`Info-Debug.plist`） | 完全严格，无例外 |
+| API | `http://api.aim.alsoapp.com` | `http://api.aim.alsoapp.com` |
+| WebSocket | `ws://ws.aim.alsoapp.com` | `ws://ws.aim.alsoapp.com` |
+| 文件 | `http://file.aim.alsoapp.com`（仅标识） | `http://file.aim.alsoapp.com`（仅标识） |
+| RTC | `http://rtc.aim.alsoapp.com`（仅标识） | `http://rtc.aim.alsoapp.com`（仅标识） |
+| ATS | 放行发布表四个域名 + `localhost`（`Info-Debug.plist`） | 仅放行发布表四个域名（当前使用 HTTP/WS） |
 | 账户中心 | `https://account.alsoapp.com/`，clientId `tgepy9wjp0tufuwnkl4o7` | 同上 |
 | 回调 | `com.alsoapp.aim.auth.logto://callback` | 同上 |
+
+“仅标识”的含义：客户端不拼接文件与 RTC 域名。上传地址由上传接口返回，RTC 房间名与 Token 由信令下发，
+`AimFileBaseURL` / `AimRTCBaseURL` 只用于「关于」「服务器」页展示当前环境，便于排障对照。
 
 Debug 还支持在「我的 → 通用 → 服务器」里临时改地址（只写内存，不持久化到 Release 配置）。
 
@@ -131,7 +136,7 @@ Debug 还支持在「我的 → 通用 → 服务器」里临时改地址（只�
 - Token/会话存 Keychain（`AimKeychain`），不写 UserDefaults。
 - 每个 AIM 账号有稳定的 `localAccountID`（首次登录生成后固定），本地目录、通话记录、Outbox 都按它隔离。
 - 设备 ID 首次安装生成后存 Keychain，重装/重连/刷新 Token 都不变。
-- Release 不开 ATS 例外、不关闭 TLS 校验。
+- Release 仅放行发布表中的四个 AIM 明文域名，不全局关闭 ATS、不关闭 TLS 校验；后续启用 HTTPS 后改为严格 ATS。
 
 ## 已知限制
 

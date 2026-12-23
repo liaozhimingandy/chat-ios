@@ -21,6 +21,9 @@ struct ChatView: View {
     @State private var previewImage: String?
     @State private var showForward = false
     @State private var forwardMessage: ChatMessage?
+    @State private var showForwardForSelection = false
+    @State private var confirmDeleteSelection = false
+    @State private var showSearch = false
     @State private var showGroupInfo = false
     @State private var confirmClear = false
     @FocusState private var inputFocused: Bool
@@ -36,7 +39,11 @@ struct ChatView: View {
                 ErrorBanner(message: error, onRetry: { Task { await model.reload() } },
                             onDismiss: { model.errorMessage = nil })
             }
-            inputBar
+            if model.isSelecting {
+                selectionBar
+            } else {
+                inputBar
+            }
         }
         .background(settings.chatBackground.color ?? Color(.systemBackground))
         .navigationBarTitleDisplayMode(.inline)
@@ -51,7 +58,19 @@ struct ChatView: View {
                     }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { moreMenu }
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 14) {
+                    if !model.isSelecting {
+                        Button {
+                            showSearch = true
+                        } label: {
+                            Image(systemName: "magnifyingglass")
+                        }
+                        .accessibilityLabel("查找聊天记录")
+                    }
+                    moreMenu
+                }
+            }
         }
         .task {
             model.bind(env)
@@ -110,6 +129,23 @@ struct ChatView: View {
                 }
             }
         }
+        .sheet(isPresented: $showForwardForSelection) {
+            ForwardPickerView { destination in
+                showForwardForSelection = false
+                Task { await model.forwardSelected(to: destination) }
+            }
+        }
+        .sheet(isPresented: $showSearch) {
+            ChatSearchView(target: model.target) { message in
+                Task { await model.focusOn(message) }
+            }
+        }
+        .confirmationDialog("删除选中的 \(model.selectedIDs.count) 条消息？", isPresented: $confirmDeleteSelection, titleVisibility: .visible) {
+            Button("删除", role: .destructive) { model.deleteSelected() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("只从本机列表移除，不会删除对方的消息。")
+        }
         .sheet(isPresented: $showGroupInfo) {
             if model.target.isGroup {
                 GroupDetailView(groupID: model.target.groupID, groupName: model.title)
@@ -156,17 +192,35 @@ struct ChatView: View {
                                     .foregroundStyle(.tertiary)
                                     .padding(.vertical, 6)
                             }
-                            MessageRow(
-                                message: message,
-                                me: model.me,
-                                isGroup: model.target.isGroup,
-                                showsName: model.target.isGroup,
-                                isPlayingVoice: audio.playingID == message.id,
-                                onTapImage: { previewImage = imageURL(of: message) },
-                                onTapVideo: { videoURL = URL(string: videoURLString(of: message)) },
-                                onTapVoice: { playVoice(message) },
-                                onTapFile: { openFile(message) }
-                            )
+                            HStack(spacing: 6) {
+                                if model.isSelecting {
+                                    Image(systemName: model.selectedIDs.contains(message.id)
+                                          ? "checkmark.circle.fill" : "circle")
+                                        .font(.system(size: 20))
+                                        .foregroundStyle(model.selectedIDs.contains(message.id)
+                                                         ? Color.accentColor : Color.secondary)
+                                        .padding(.leading, 8)
+                                }
+                                MessageRow(
+                                    message: message,
+                                    me: model.me,
+                                    isGroup: model.target.isGroup,
+                                    showsName: model.target.isGroup,
+                                    isPlayingVoice: audio.playingID == message.id,
+                                    onTapImage: { if model.isSelecting { model.toggleSelection(message) } else { previewImage = imageURL(of: message) } },
+                                    onTapVideo: { if model.isSelecting { model.toggleSelection(message) } else { videoURL = URL(string: videoURLString(of: message)) } },
+                                    onTapVoice: { if model.isSelecting { model.toggleSelection(message) } else { playVoice(message) } },
+                                    onTapFile: { if model.isSelecting { model.toggleSelection(message) } else { openFile(message) } }
+                                )
+                                .allowsHitTesting(!model.isSelecting)
+                            }
+                            .background(model.highlightID == message.id
+                                        ? Color.accentColor.opacity(0.16) : Color.clear)
+                            .contentShape(Rectangle())
+                            .onTapGesture {
+                                guard model.isSelecting else { return }
+                                model.toggleSelection(message)
+                            }
                             .id(message.id)
                             .contextMenu { contextMenu(for: message) }
                         }
@@ -176,7 +230,15 @@ struct ChatView: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .onChange(of: model.messages.count) { _ in
+                // 从搜索结果跳转时不要被“滚到底部”抢走位置。
+                guard model.highlightID == nil else { return }
                 scrollToBottom(proxy)
+            }
+            .onChange(of: model.highlightID) { target in
+                guard let target, model.messages.contains(where: { $0.id == target }) else { return }
+                withAnimation(.easeInOut(duration: 0.25)) {
+                    proxy.scrollTo(target, anchor: .center)
+                }
             }
             .onChange(of: inputFocused) { focused in
                 if focused { scrollToBottom(proxy) }
@@ -277,6 +339,44 @@ struct ChatView: View {
         !model.draftText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
+    /// 多选态底部操作条：转发 / 删除 / 取消。
+    private var selectionBar: some View {
+        HStack(spacing: 20) {
+            Button {
+                model.endSelection()
+            } label: {
+                Label("取消", systemImage: "xmark")
+            }
+            .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Text("已选 \(model.selectedIDs.count) 条")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+
+            Spacer()
+
+            Button {
+                showForwardForSelection = true
+            } label: {
+                Label("转发", systemImage: "arrowshape.turn.up.right")
+            }
+            .disabled(model.selectedIDs.isEmpty)
+
+            Button(role: .destructive) {
+                confirmDeleteSelection = true
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+            .disabled(model.selectedIDs.isEmpty)
+        }
+        .font(.subheadline)
+        .padding(.horizontal, 16)
+        .padding(.vertical, 12)
+        .background(.bar)
+    }
+
     private var recordingBar: some View {
         HStack(spacing: 12) {
             Image(systemName: "waveform.circle.fill")
@@ -335,7 +435,11 @@ struct ChatView: View {
 
     @ViewBuilder
     private func contextMenu(for message: ChatMessage) -> some View {
-        if !message.isRevoked && !message.isNotice {
+        if !model.isSelecting && !message.isRevoked && !message.isNotice {
+            Button {
+                model.beginSelection(with: message)
+            } label: { Label("多选", systemImage: "checkmark.circle") }
+
             Button {
                 UIPasteboard.general.string = message.preview
             } label: { Label("复制", systemImage: "doc.on.doc") }

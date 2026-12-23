@@ -116,6 +116,40 @@ final class AIMSDKBackend: AIMBackend, @unchecked Sendable {
         return MessagePage(messages: messages, isEnd: isEnd, nextCursor: cursor)
     }
 
+    /// 在本地已持久化的聊天记录里检索。
+    ///
+    /// 实现口径与 Android `MessageRepository.searchHistory` 一致：`im.history` 读的是 Core 本地
+    /// 消息表（`GetAdvancedHistoryMessageList`），因此按游标向上翻页、在客户端过滤即可，
+    /// 全程离线、也不假称服务端全文搜索。扫描上限 `maxScan` 防止大群聊一次翻完整库。
+    func searchHistory(conversationID: String,
+                       keyword: String,
+                       filter: HistoryFilter = .all,
+                       maxScan: Int = 300) async throws -> [ChatMessage] {
+        guard !conversationID.isEmpty else { return [] }
+        let trimmed = keyword.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        var collected: [ChatMessage] = []
+        var cursor = ""
+        var scanned = 0
+        while scanned < maxScan {
+            let page = try await history(conversationID: conversationID, startClientMsgID: cursor, count: 50)
+            if page.messages.isEmpty { break }
+            collected.append(contentsOf: page.messages)
+            scanned += page.messages.count
+            let next = page.nextCursor.isEmpty ? (page.messages.first?.clientMsgID ?? "") : page.nextCursor
+            if page.isEnd || next.isEmpty || next == cursor { break }
+            cursor = next
+        }
+
+        var seen = Set<String>()
+        let matched = collected
+            .reversed()
+            .filter { seen.insert($0.id).inserted }
+            .filter { $0.matches(filter) }
+            .filter { trimmed.isEmpty || $0.searchableText.localizedCaseInsensitiveContains(trimmed) }
+        return Array(matched.prefix(200))
+    }
+
     func sendText(recvID: String, groupID: String, text: String) async throws -> ChatMessage {
         var args: [String: Any] = ["text": text]
         if !groupID.isEmpty { args["groupID"] = groupID } else { args["recvID"] = recvID }
