@@ -17,6 +17,8 @@ struct MyQRCodeView: View {
 
     @State private var invite: QrInvite?
     @State private var image: UIImage?
+    /// 整张名片（头像+昵称+编号+二维码），保存/分享直接用它
+    @State private var card: UIImage?
     @State private var loading = true
     @State private var busy = false
     @State private var error: String?
@@ -30,16 +32,19 @@ struct MyQRCodeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 16) {
-                    header
                     if let invite {
-                        QRCodeCard(image: image,
-                                   footer: "扫码后即可向我发送好友申请")
+                        QRNameCardView(qr: image,
+                                       title: name.isEmpty ? userID : name,
+                                       subtitle: userID.isEmpty ? "" : "AIM ID：\(userID)",
+                                       footer: "扫一扫上面的二维码图案，加我为朋友",
+                                       avatarURL: faceURL,
+                                       card: $card)
                         InviteInfoList(invite: invite)
                         if !invite.isUsable() {
                             QRBanner(text: "当前二维码已失效（过期、被撤销或次数用完），请刷新后重新展示。",
                                      level: .warning)
                         }
-                        QRShareActions(image: image, link: invite.inviteURL) { env.toast = $0 }
+                        QRShareActions(image: card, link: invite.inviteURL) { env.toast = $0 }
                         Button {
                             confirmRefresh = true
                         } label: {
@@ -57,7 +62,7 @@ struct MyQRCodeView: View {
                                  action: ("重试", { Task { await load(force: true) } }))
                     }
 
-                    Text("对方用 AIM「扫一扫」，或直接打开邀请链接即可加你为好友。有效期与使用次数由服务端控制，刷新会让旧二维码立即失效。")
+                    Text("对方用 AIM「扫一扫」，或直接打开邀请链接即可加你为好友。保存或分享得到的就是上面这张名片；有效期与使用次数由服务端控制，刷新会让旧二维码立即失效。")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.leading)
@@ -84,15 +89,6 @@ struct MyQRCodeView: View {
         }
     }
 
-    private var header: some View {
-        VStack(spacing: 8) {
-            AvatarView(url: faceURL, name: name, size: 64)
-            Text(name.isEmpty ? userID : name).font(.headline)
-            Text(userID).font(.footnote).foregroundStyle(.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.top, 8)
-    }
 
     private func load(force: Bool = false) async {
         loading = invite == nil

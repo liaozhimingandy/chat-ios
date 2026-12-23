@@ -14,6 +14,8 @@ struct GroupQRCodeView: View {
 
     @State private var invite: QrInvite?
     @State private var image: UIImage?
+    /// 整张群名片（群名+二维码+说明），保存/分享直接用它
+    @State private var card: UIImage?
     @State private var config = GroupInviteConfig.standard
     @State private var showConfig = false
     @State private var loading = true
@@ -31,12 +33,17 @@ struct GroupQRCodeView: View {
             ScrollView {
                 VStack(spacing: 16) {
                     if let invite {
-                        QRCodeCard(image: image, footer: "扫码后可直接申请加入「\(groupName)」")
+                        QRNameCardView(qr: image,
+                                       title: groupName,
+                                       subtitle: "群聊邀请",
+                                       footer: "扫一扫上面的二维码图案，加入群聊",
+                                       avatarURL: "",
+                                       card: $card)
                         InviteInfoList(invite: invite)
                         if !invite.isUsable() {
                             QRBanner(text: "该二维码已失效（过期、被撤销或次数用完），请重新生成。", level: .warning)
                         }
-                        QRShareActions(image: image, link: invite.inviteURL) { env.toast = $0 }
+                        QRShareActions(image: card, link: invite.inviteURL) { env.toast = $0 }
 
                         HStack(spacing: 10) {
                             Button {
