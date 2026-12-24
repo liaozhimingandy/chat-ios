@@ -220,12 +220,38 @@ final class AIMSDKBackend: AIMBackend, @unchecked Sendable {
                   let data = try? JSONSerialization.data(withJSONObject: dict),
                   let info = try? JSONDecoder().decode(SDKUserInfo.self, from: data),
                   !info.userID.isEmpty else { return nil }
-            return AimUser(userID: info.userID, nickname: info.nickname, faceURL: info.faceURL, createTime: info.createTime)
+            return AimUser(userID: info.userID, nickname: info.nickname, faceURL: info.faceURL,
+                           createTime: info.createTime, userName: info.userName)
         }
     }
 
     func updateSelfInfo(nickname: String, faceURL: String) async throws {
         try await callOK("user.updateSelfInfo", ["nickname": nickname, "faceURL": faceURL])
+    }
+
+    // MARK: - 公开用户名
+
+    func myUserName() async throws -> SDKUserNameState {
+        try await callObject("user.getUserName").decoded()
+    }
+
+    func setUserName(_ userName: String) async throws -> SDKUserNameState {
+        try await callObject("user.setUserName", ["userName": userName]).decoded()
+    }
+
+    func checkUserName(_ userName: String) async throws -> SDKUserNameCheck {
+        try await callObject("user.checkUserName", ["userName": userName]).decoded()
+    }
+
+    func searchUser(byUserName userName: String) async throws -> AimUser? {
+        let obj = try await callObject("user.searchByUserName", ["userName": userName])
+        guard (obj["found"] as? Bool) == true,
+              let dict = obj["user"] as? [String: Any],
+              let data = try? JSONSerialization.data(withJSONObject: dict),
+              let info = try? JSONDecoder().decode(SDKUserInfo.self, from: data),
+              !info.userID.isEmpty else { return nil }
+        return AimUser(userID: info.userID, nickname: info.nickname, faceURL: info.faceURL,
+                       createTime: info.createTime, userName: info.userName)
     }
 
     // MARK: - 好友 / 黑名单

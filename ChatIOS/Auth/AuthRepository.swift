@@ -383,19 +383,53 @@ final class AuthRepository: ObservableObject {
 
     // MARK: - 资料
 
-    /// 以 AIM 为准刷新本地资料（昵称/头像以 SDK 返回为准）。空值不覆盖已有非空值。
+    /// 以 AIM 为准刷新本地资料（昵称/头像/用户名以 SDK 返回为准）。空值不覆盖已有非空昵称头像。
+    ///
+    /// 用户名例外：服务端是唯一权威，未设置时必须同步成空串（否则清除用户名后界面还会残留旧值）。
     func refreshProfile() async {
         guard var current = session else { return }
         guard let users = try? await backend.usersInfo(ids: [current.userID]),
               let me = users.first else { return }
         let nickname = me.nickname.isEmpty ? current.nickname : me.nickname
         let faceURL = me.faceURL.isEmpty ? current.faceURL : me.faceURL
-        guard nickname != current.nickname || faceURL != current.faceURL else { return }
+        let userName = me.userName
+        guard nickname != current.nickname || faceURL != current.faceURL || userName != current.userName else { return }
         current.nickname = nickname
         current.faceURL = faceURL
+        current.userName = userName
         session = current
         store.upsert(current, makeActive: false)
         savedAccounts = store.sessions()
+    }
+
+    // MARK: - 公开用户名（user_name）
+
+    /// 读取自己的用户名并落到本地会话；空串表示未设置，不抛错。
+    @discardableResult
+    func refreshUserName() async -> String {
+        guard session != nil else { return "" }
+        guard let state = try? await backend.myUserName() else { return session?.userName ?? "" }
+        updateSession { $0.userName = state.userName }
+        return state.userName
+    }
+
+    /// 设置 / 修改 / 清除（传空串）用户名。唯一性与格式由服务端判定，失败时原用户名不变。
+    @discardableResult
+    func setUserName(_ userName: String) async throws -> String {
+        guard session != nil else { throw AimError.auth("尚未登录") }
+        let trimmed = userName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let state = try await backend.setUserName(trimmed)
+        updateSession { $0.userName = state.userName }
+        return state.userName
+    }
+
+    func checkUserName(_ userName: String) async throws -> SDKUserNameCheck {
+        try await backend.checkUserName(userName)
+    }
+
+    /// 按用户名精确搜索（服务端不做模糊扫描），未命中返回 nil。
+    func findUser(byUserName userName: String) async throws -> AimUser? {
+        try await backend.searchUser(byUserName: userName)
     }
 
     func updateSession(_ mutate: (inout AccountSession) -> Void) {

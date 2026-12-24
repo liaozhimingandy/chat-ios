@@ -52,6 +52,13 @@ protocol AIMBackend: AnyObject, Sendable {
     func usersInfo(ids: [String]) async throws -> [AimUser]
     func updateSelfInfo(nickname: String, faceURL: String) async throws
 
+    // 公开用户名（user_name）：可空、全局唯一、大小写不敏感。
+    // 唯一性/格式/保留字全部由 SDK Core + Server 判定，客户端只做交互辅助。
+    func myUserName() async throws -> SDKUserNameState
+    func setUserName(_ userName: String) async throws -> SDKUserNameState
+    func checkUserName(_ userName: String) async throws -> SDKUserNameCheck
+    func searchUser(byUserName userName: String) async throws -> AimUser?
+
     // 好友 / 黑名单
     func friends() async throws -> [Friend]
     func friendApplications() async throws -> [FriendRequest]

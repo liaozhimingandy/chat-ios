@@ -26,9 +26,12 @@ struct MeView: View {
                                 Text(session?.nickname.isEmpty == false ? session!.nickname : (session?.userID ?? "未登录"))
                                     .font(.title3.weight(.semibold))
                                     .foregroundStyle(.primary)
-                                Text(session?.userID ?? "")
+                                Text((session?.userName.isEmpty == false) ? "@\(session?.userName ?? "")" : "未设置用户名")
                                     .font(.footnote)
-                                    .foregroundStyle(.secondary)
+                                    .foregroundStyle((session?.userName.isEmpty == false) ? .secondary : .tertiary)
+                                Text("用户 ID：\(session?.userID ?? "")")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
                                 if session?.fromAccountCenter == true {
                                     Label("账户中心已认证", systemImage: "checkmark.seal.fill")
                                         .font(.caption2)
@@ -130,7 +133,8 @@ struct MeView: View {
                 if let session {
                     MyQRCodeView(userID: session.userID,
                                  name: session.nickname.isEmpty ? session.userID : session.nickname,
-                                 faceURL: session.faceURL)
+                                 faceURL: session.faceURL,
+                                 userName: session.userName)
                 }
             }
             .confirmationDialog("退出后本机将不再保留登录状态，聊天记录保留在本机。", isPresented: $confirmLogout, titleVisibility: .visible) {
@@ -154,6 +158,15 @@ struct ProfileEditView: View {
     @State private var saving = false
     @State private var error: String?
     @State private var info: AimUser?
+
+    // 用户名（user_name）：与昵称完全分开，可为空。格式与唯一性由服务端最终判定，
+    // 本地只做即时输入提示，避免把客户端的宽松判断当成权威规则。
+    @State private var userNameDraft = ""
+    @State private var userNameSaved = ""
+    @State private var userNameHint = ""
+    @State private var userNameBusy = false
+
+    private static let userNamePattern = "^[A-Za-z][A-Za-z0-9_]{2,31}$"
 
     var body: some View {
         NavigationStack {
@@ -179,8 +192,39 @@ struct ProfileEditView: View {
                     Text("头像上传依赖媒体接口；当前版本只支持填写已上传图片的 URL。")
                 }
 
+                Section {
+                    TextField("例如 zhangsan", text: $userNameDraft)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .onChange(of: userNameDraft) { _, newValue in
+                            Task { await checkUserNameDraft(newValue) }
+                        }
+                    HStack {
+                        Button(userNameSaved.isEmpty ? "设置用户名" : "修改用户名") {
+                            Task { await saveUserName(userNameDraft) }
+                        }
+                        .disabled(userNameBusy || userNameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
+                        if !userNameSaved.isEmpty {
+                            Spacer()
+                            Button("清除用户名", role: .destructive) {
+                                Task { await saveUserName("") }
+                            }
+                            .disabled(userNameBusy)
+                        }
+                    }
+                } header: {
+                    Text("用户名")
+                } footer: {
+                    Text(userNameHint.isEmpty
+                         ? (userNameSaved.isEmpty
+                            ? "当前未设置用户名（不影响登录、聊天与好友功能）。3–32 位，字母开头，只能包含英文字母、数字与下划线；不区分大小写，全局唯一。"
+                            : "当前用户名：@\(userNameSaved)。3–32 位，字母开头，只能包含英文字母、数字与下划线；不区分大小写，全局唯一。")
+                         : userNameHint)
+                }
+
                 if let info {
                     Section("账号信息") {
+                        KeyValueRow(label: "用户名", value: userNameSaved.isEmpty ? "未设置" : "@\(userNameSaved)")
                         KeyValueRow(label: "userID", value: info.userID)
                         KeyValueRow(label: "注册时间", value: Formatters.chatTimestamp(info.createTime))
                     }
@@ -209,12 +253,64 @@ struct ProfileEditView: View {
     private func load() async {
         nickname = auth.session?.nickname ?? ""
         faceURL = auth.session?.faceURL ?? ""
+        userNameSaved = auth.session?.userName ?? ""
+        userNameDraft = userNameSaved
+        if let state = try? await auth.backend.myUserName() {
+            userNameSaved = state.userName
+            userNameDraft = state.userName
+            auth.updateSession { $0.userName = state.userName }
+        }
         if let userID = auth.session?.userID,
            let users = try? await auth.backend.usersInfo(ids: [userID]),
            let me = users.first {
             info = me
             if nickname.isEmpty { nickname = me.nickname }
             if faceURL.isEmpty { faceURL = me.faceURL }
+        }
+    }
+
+    private func checkUserNameDraft(_ input: String) async {
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        userNameHint = ""
+        guard !value.isEmpty else { return }
+        guard value.range(of: Self.userNamePattern, options: .regularExpression) != nil else {
+            userNameHint = "用户名需 3–32 位，字母开头，只能包含英文字母、数字与下划线。"
+            return
+        }
+        do {
+            let result = try await auth.checkUserName(value)
+            if result.available {
+                userNameHint = "用户名可用"
+            } else if result.reason == "taken" {
+                userNameHint = "该用户名已被占用"
+            } else if result.reason == "reserved" {
+                userNameHint = "该用户名为系统保留字"
+            } else {
+                userNameHint = "用户名格式不正确"
+            }
+        } catch {
+            userNameHint = error.asAimError.displayMessage
+        }
+    }
+
+    private func saveUserName(_ input: String) async {
+        userNameBusy = true
+        defer { userNameBusy = false }
+        let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        do {
+            let saved = try await auth.setUserName(value)
+            userNameSaved = saved
+            userNameDraft = saved
+            userNameHint = saved.isEmpty ? "" : "用户名已保存"
+            info = nil
+            await load()
+            env.toast = saved.isEmpty ? "已清除用户名" : "用户名已更新为 @\(saved)"
+        } catch {
+            // 失败时服务端不落库，这里回读原值，避免界面显示成"已修改"
+            userNameHint = error.asAimError.displayMessage
+            await auth.refreshUserName()
+            userNameSaved = auth.session?.userName ?? userNameSaved
+            userNameDraft = userNameSaved
         }
     }
 

@@ -291,6 +291,8 @@ struct SDKUserInfo: Decodable, Sendable {
     let nickname: String
     let faceURL: String
     let createTime: Int64
+    /// 公开用户名（可空）：空串表示未设置，不是错误。
+    let userName: String
 
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: AnyKey.self)
@@ -298,6 +300,37 @@ struct SDKUserInfo: Decodable, Sendable {
         nickname = c.string("nickname", "nickName")
         faceURL = c.string("faceURL", "faceUrl", "face_url")
         createTime = c.int64("createTime", "create_time")
+        userName = c.string("userName", "user_name")
+    }
+}
+
+/// 自己的公开用户名状态：`set == false` 表示未设置（空状态，不是错误）。
+struct SDKUserNameState: Decodable, Sendable {
+    let userName: String
+    let set: Bool
+    let normalized: String?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        let name = c.string("userName", "user_name")
+        userName = name
+        set = c.first(Bool.self, ["set"]) ?? !name.isEmpty
+        normalized = c.first(String.self, ["normalized"])
+    }
+}
+
+/// 用户名可用性检查（仅交互辅助，最终以设置接口的数据库唯一约束为准）。
+struct SDKUserNameCheck: Decodable, Sendable {
+    let available: Bool
+    /// invalidFormat / taken / reserved / empty
+    let reason: String
+    let normalized: String?
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: AnyKey.self)
+        available = c.bool("available")
+        reason = c.string("reason")
+        normalized = c.first(String.self, ["normalized"])
     }
 }
 

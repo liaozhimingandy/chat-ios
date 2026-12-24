@@ -14,6 +14,9 @@ struct MyQRCodeView: View {
     let userID: String
     let name: String
     let faceURL: String
+    /// 公开用户名（可空）：有则展示 `@name`，没有则回退用户 ID。
+    /// 二维码/邀请链接本身只带邀请 token，不含用户名，改名不会让历史二维码指向别人。
+    var userName: String = ""
 
     @State private var invite: QrInvite?
     @State private var image: UIImage?
@@ -35,7 +38,7 @@ struct MyQRCodeView: View {
                     if let invite {
                         QRNameCardView(qr: image,
                                        title: name.isEmpty ? userID : name,
-                                       subtitle: userID.isEmpty ? "" : "AIM ID：\(userID)",
+                                       subtitle: !userName.isEmpty ? "@\(userName)" : (userID.isEmpty ? "" : "用户 ID：\(userID)"),
                                        footer: "扫一扫上面的二维码图案，加我为朋友",
                                        avatarURL: faceURL,
                                        card: $card)

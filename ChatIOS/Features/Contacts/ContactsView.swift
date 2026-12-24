@@ -97,7 +97,7 @@ struct ContactsView: View {
             }
             .listStyle(.insetGrouped)
             .navigationTitle("通讯录")
-            .searchable(text: $model.searchText, prompt: "搜索联系人")
+            .searchable(text: $model.searchText, prompt: "搜索昵称、用户名或用户 ID")
             .refreshable { await model.load() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -324,12 +324,12 @@ struct AddFriendView: View {
         NavigationStack {
             Form {
                 Section {
-                    TextField("对方 userID", text: $userID)
+                    TextField("对方用户名或用户 ID", text: $userID)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                     TextField("验证信息", text: $message)
                 } footer: {
-                    Text("AIM 通过 userID 添加好友，不需要手机号或邮箱。")
+                    Text("支持按用户名（例如 zhangsan，不区分大小写）或用户 ID 添加好友，不需要手机号或邮箱。")
                 }
 
                 if let error {

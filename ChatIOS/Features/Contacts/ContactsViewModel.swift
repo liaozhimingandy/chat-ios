@@ -88,11 +88,33 @@ final class ContactsViewModel: ObservableObject {
         }
     }
 
+    /// 用户名格式（与服务端 `username` 包一致，仅用于判断输入走哪条查询路径）。
+    static func looksLikeUserName(_ value: String) -> Bool {
+        value.range(of: "^[A-Za-z][A-Za-z0-9_]{2,31}$", options: .regularExpression) != nil
+    }
+
+    /// 添加好友：支持输入用户名或用户 ID。
+    ///
+    /// 用户名先经服务端精确解析成 userID 再加好友——userID 才是唯一稳定的关联键，
+    /// 用户名只是公开标识，不参与任何身份关联。解析不到就明确报错，不猜测。
     func addFriend(userID: String, message: String) async -> Bool {
-        let id = userID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !id.isEmpty else {
-            errorMessage = "请输入对方 userID"
+        let raw = userID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !raw.isEmpty else {
+            errorMessage = "请输入对方用户名或用户 ID"
             return false
+        }
+        var id = raw
+        if Self.looksLikeUserName(raw) {
+            do {
+                guard let user = try await backend.searchUser(byUserName: raw), !user.userID.isEmpty else {
+                    errorMessage = "没有找到用户名为「\(raw)」的用户"
+                    return false
+                }
+                id = user.userID
+            } catch {
+                errorMessage = error.asAimError.displayMessage
+                return false
+            }
         }
         do {
             try await backend.addFriend(userID: id, message: message.isEmpty ? "你好" : message)
@@ -101,6 +123,12 @@ final class ContactsViewModel: ObservableObject {
             errorMessage = error.asAimError.displayMessage
             return false
         }
+    }
+
+    /// 按用户名精确搜索（用于「添加朋友」里的查询预览）。
+    func findUser(byUserName userName: String) async -> AimUser? {
+        guard Self.looksLikeUserName(userName) else { return nil }
+        return try? await backend.searchUser(byUserName: userName)
     }
 
     func addToBlacklist(_ userID: String) async -> Bool {

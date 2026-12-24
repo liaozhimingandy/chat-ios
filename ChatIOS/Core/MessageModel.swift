@@ -225,8 +225,13 @@ struct AimUser: Equatable, Sendable {
     var nickname: String = ""
     var faceURL: String = ""
     var createTime: Int64 = 0
+    /// 用户自定义公开用户名（可空）。与 nickname 完全分开：nickname 可重复，userName 全局唯一。
+    /// 未设置时为空串，属于正常状态，界面不应把它退化成 userID 或 nickname。
+    var userName: String = ""
 
     var displayName: String { nickname.isEmpty ? userID : nickname }
+    /// 名片/列表里展示的身份标签：有用户名用 `@name`，没有则回退用户 ID（用户 ID 才是稳定标识）。
+    var identityLabel: String { userName.isEmpty ? userID : "@\(userName)" }
 }
 
 struct AimTokens: Equatable, Sendable {

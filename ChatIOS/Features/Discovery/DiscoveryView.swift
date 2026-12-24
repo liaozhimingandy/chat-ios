@@ -76,7 +76,8 @@ struct DiscoveryView: View {
                 if let session = auth.session {
                     MyQRCodeView(userID: session.userID,
                                  name: session.nickname.isEmpty ? session.userID : session.nickname,
-                                 faceURL: session.faceURL)
+                                 faceURL: session.faceURL,
+                                 userName: session.userName)
                 }
             }
             .sheet(item: $invitePayload) { payload in

@@ -47,6 +47,10 @@ final class AIMUnavailableBackend: AIMBackend, @unchecked Sendable {
     func uploadFile(path: String, name: String, contentType: String) async throws -> UploadedMedia { throw fail("文件上传") }
 
     func usersInfo(ids: [String]) async throws -> [AimUser] { throw fail("用户资料") }
+    func myUserName() async throws -> SDKUserNameState { throw fail("用户名查询") }
+    func setUserName(_ userName: String) async throws -> SDKUserNameState { throw fail("用户名设置") }
+    func checkUserName(_ userName: String) async throws -> SDKUserNameCheck { throw fail("用户名检查") }
+    func searchUser(byUserName userName: String) async throws -> AimUser? { throw fail("用户名搜索") }
     func updateSelfInfo(nickname: String, faceURL: String) async throws { throw fail("资料更新") }
 
     func friends() async throws -> [Friend] { throw fail("联系人") }

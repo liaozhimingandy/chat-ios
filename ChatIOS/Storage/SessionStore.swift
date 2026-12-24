@@ -13,6 +13,8 @@ struct AccountSession: Codable, Equatable, Identifiable, Sendable {
     var deviceID: String = ""
     var nickname: String = ""
     var faceURL: String = ""
+    /// 公开用户名（可空）：与 nickname 分开存储，空串代表未设置。
+    var userName: String = ""
     var expiresAtMs: Int64 = 0
     var lastLoginAtMs: Int64 = 0
     /// 是否为账户中心（Logto）登录：只有这类会话能同步账户中心资料。
