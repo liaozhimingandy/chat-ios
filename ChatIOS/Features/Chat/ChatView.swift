@@ -53,7 +53,7 @@ struct ChatView: View {
                 }
             }
         }
-        .background(settings.chatBackground.color ?? Color(.systemBackground))
+        .background(settings.chatBackground.color ?? AimTheme.pageBackground)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .principal) {
@@ -281,7 +281,7 @@ struct ChatView: View {
             }
             .onAppear { scrollToBottom(proxy, animated: false) }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(AimTheme.pageBackground)
     }
 
     private func shouldShowTime(index: Int) -> Bool {
@@ -363,7 +363,7 @@ struct ChatView: View {
                             .textFieldStyle(.plain)
                             .padding(.horizontal, 10)
                             .padding(.vertical, 8)
-                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+                            .background(AimTheme.inputSurface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
                             .onChange(of: model.draftText) { _ in
                                 model.onDraftChanged()
                             }
@@ -396,7 +396,11 @@ struct ChatView: View {
                 .padding(.vertical, 6)
             }
         }
-        .background(.bar)
+        .background(AimTheme.contentSurface)
+        .overlay(alignment: .top) {
+            // 输入栏顶部 0.7pt 细线，与 Android 输入栏/底栏的分割线一致
+            Rectangle().fill(AimTheme.divider).frame(height: 0.7)
+        }
     }
 
     /// 群聊 @ 成员选择条：显示在输入栏上方，支持按输入关键词过滤。
@@ -444,7 +448,7 @@ struct ChatView: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 8)
         }
-        .background(Color(.secondarySystemBackground))
+        .background(AimTheme.secondarySurface)
     }
 
     private var canSend: Bool {

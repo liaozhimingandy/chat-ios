@@ -91,6 +91,7 @@ struct ConversationsView: View {
                 NavigationLink(value: ChatTarget.from(conversation: item)) {
                     ConversationRow(item: item)
                 }
+                .aimCardRow()
                 .swipeActions(edge: .trailing, allowsFullSwipe: true) {
                     Button(role: .destructive) {
                         Task { await model.delete(item) }
@@ -123,6 +124,7 @@ struct ConversationsView: View {
             }
         }
         .listStyle(.plain)
+        .aimListContainer()
         .scrollDismissesKeyboard(.immediately)
     }
 
@@ -146,7 +148,7 @@ struct ConversationsView: View {
                     .frame(height: 320)
             }
         }
-        .background(Color(.systemGroupedBackground))
+        .background(AimTheme.pageBackground)
     }
 
     @ToolbarContentBuilder

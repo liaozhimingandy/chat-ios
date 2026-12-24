@@ -96,6 +96,7 @@ struct ContactsView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .aimListContainer()
             .navigationTitle("通讯录")
             .searchable(text: $model.searchText, prompt: "搜索昵称、用户名或用户 ID")
             .refreshable { await model.load() }

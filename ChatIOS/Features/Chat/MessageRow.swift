@@ -46,10 +46,12 @@ struct MessageRow: View {
 
             VStack(alignment: isMine ? .trailing : .leading, spacing: 3) {
                 if showsName && !isMine {
+                    // 群聊昵称贴着气泡左上角：与 Android 一致，按「尾巴宽度 + 3」留白，
+                    // 让昵称落在气泡内文字的左边缘附近，而不是压在尖角上。
                     Text(displayName)
                         .font(.caption2)
-                        .foregroundStyle(.secondary)
-                        .padding(.leading, 4)
+                        .foregroundStyle(AimTheme.textSecondary)
+                        .padding(.leading, 14)
                 }
                 bubble
             }
@@ -97,9 +99,8 @@ struct MessageRow: View {
                 Text("\(video ? "视频" : "语音")通话 · \(Self.callStatusText(status)) \(duration > 0 ? Formatters.duration(duration) : "")")
                     .font(.footnote)
             }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(background, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .foregroundStyle(isMine ? Color.white : AimTheme.textPrimary)
+            .aimBubble(isMine: isMine, topPadding: 9, bottomPadding: 9)
         case .text(let text):
             textBubble(text: text)
         case .atText(let text, let mentions, let quotedSender, let quotedText):
@@ -114,11 +115,10 @@ struct MessageRow: View {
     private func textBubble(text: String, secondary: Bool = false) -> some View {
         Text(text)
             .font(.body)
-            .foregroundStyle(secondary ? Color.secondary : (isMine ? Color.white : Color.primary))
+            .foregroundStyle(secondary ? AimTheme.textSecondary : (isMine ? Color.white : AimTheme.textPrimary))
             .textSelection(.enabled)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
-            .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            // 与 Android AimMessageBubble 同一套气泡：文字消息走带尾巴的 AimBubbleShape
+            .aimBubble(isMine: isMine)
     }
 
     /// 群聊 @ 消息：引用块（如有）+ 高亮可点击的 mention 文本。
@@ -136,7 +136,7 @@ struct MessageRow: View {
                 attributed.append(plain)
             }
             var piece = AttributedString(ns.substring(with: NSRange(location: mention.start, length: mention.length)))
-            piece.foregroundColor = isMine ? Color.accentColor : Color.orange
+            piece.foregroundColor = isMine ? AimTheme.mentionHighlight : AimTheme.brandPrimary
             piece.font = .body.bold()
             piece.link = URL(string: "aim-mention://\(idx)")
             attributed.append(piece)
@@ -163,9 +163,7 @@ struct MessageRow: View {
             Text(attributed)
                 .font(.body)
                 .textSelection(.enabled)
-                .padding(.horizontal, 12)
-                .padding(.vertical, 9)
-                .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .aimBubble(isMine: isMine)
                 .environment(\.openURL, OpenURLAction { url in
                     if url.scheme == "aim-mention", let host = url.host, let idx = Int(host), idx < sorted.count {
                         onMentionClick?(sorted[idx])
@@ -217,12 +215,10 @@ struct MessageRow: View {
 
             Text(text)
                 .font(.body)
-                .foregroundStyle(isMine ? Color.white : Color.primary)
+                .foregroundStyle(isMine ? Color.white : AimTheme.textPrimary)
                 .textSelection(.enabled)
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .aimBubble(isMine: isMine)
     }
 
     private func imageBubble(url: String, thumb: String, width: Int, height: Int) -> some View {
@@ -297,11 +293,10 @@ struct MessageRow: View {
                 Text(Formatters.duration(Int64(max(duration, 1))))
                     .font(.footnote)
             }
-            .foregroundStyle(isMine ? Color.white : Color.primary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 9)
+            .foregroundStyle(isMine ? Color.white : AimTheme.textPrimary)
+            .padding(.horizontal, 4)
             .frame(minWidth: 78, alignment: .leading)
-            .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .aimBubble(isMine: isMine, topPadding: 8, bottomPadding: 8)
         }
         .buttonStyle(.plain)
     }
@@ -320,17 +315,11 @@ struct MessageRow: View {
                         .opacity(0.7)
                 }
             }
-            .foregroundStyle(isMine ? Color.white : Color.primary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 10)
+            .foregroundStyle(isMine ? Color.white : AimTheme.textPrimary)
             .frame(maxWidth: 220, alignment: .leading)
-            .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .aimBubble(isMine: isMine)
         }
         .buttonStyle(.plain)
-    }
-
-    private var background: Color {
-        isMine ? Color.accentColor : Color(.secondarySystemGroupedBackground)
     }
 
     /// 位置卡片：地点名/地址/坐标与精度。没有地图瓦片，也不会因为地址解析失败而不可用。
@@ -359,11 +348,11 @@ struct MessageRow: View {
             HStack(spacing: 8) {
                 ZStack {
                     Circle()
-                        .fill((isMine ? Color.white : Color.accentColor).opacity(0.18))
+                        .fill((isMine ? Color.white : AimTheme.brandPrimary).opacity(0.18))
                         .frame(width: body.coarse ? 30 : 22, height: body.coarse ? 30 : 22)
                     Image(systemName: "location.fill")
                         .font(.system(size: 11))
-                        .foregroundStyle(isMine ? Color.white : Color.accentColor)
+                        .foregroundStyle(isMine ? Color.white : AimTheme.brandPrimary)
                 }
                 VStack(alignment: .leading, spacing: 1) {
                     Text(body.hasValidCoordinate ? body.coordinatesText : "坐标不可用")
@@ -380,7 +369,7 @@ struct MessageRow: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .background(
-                (isMine ? Color.white : Color.accentColor).opacity(0.12),
+                (isMine ? Color.white : AimTheme.brandPrimary).opacity(0.12),
                 in: RoundedRectangle(cornerRadius: 10, style: .continuous)
             )
 
@@ -394,11 +383,9 @@ struct MessageRow: View {
                 .font(.caption2)
                 .opacity(0.6)
         }
-        .foregroundStyle(isMine ? Color.white : Color.primary)
-        .padding(.horizontal, 12)
-        .padding(.vertical, 10)
+        .foregroundStyle(isMine ? Color.white : AimTheme.textPrimary)
         .frame(maxWidth: 240, alignment: .leading)
-        .background(background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .aimBubble(isMine: isMine)
         .contentShape(Rectangle())
         .onTapGesture { showLocationMapChooser = body.hasValidCoordinate }
         .confirmationDialog("选择地图", isPresented: $showLocationMapChooser, titleVisibility: .visible) {

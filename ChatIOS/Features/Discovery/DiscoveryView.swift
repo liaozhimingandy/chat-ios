@@ -66,6 +66,7 @@ struct DiscoveryView: View {
                 }
             }
             .navigationTitle("发现")
+            .aimListContainer()
             .sheet(isPresented: $showScanner) {
                 ScannerSheet { result in
                     showScanner = false

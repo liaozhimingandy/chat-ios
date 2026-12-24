@@ -123,6 +123,7 @@ struct MeView: View {
                 }
             }
             .navigationTitle("我的")
+            .aimListContainer()
             .sheet(isPresented: $showProfileEditor) {
                 ProfileEditView()
             }
