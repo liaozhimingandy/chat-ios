@@ -8,7 +8,6 @@ struct LocationPickerView: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
     @StateObject private var service = LocationService()
-    @State private var showMapChooser = false
 
     /// 确认发送回调，参数为真实定位结果（坐标为 WGS84 原始值）。
     let onSend: (LocationFix) -> Void
@@ -108,18 +107,6 @@ struct LocationPickerView: View {
         }
         .task { service.locate() }
         .onDisappear { service.stop() }
-        .confirmationDialog("选择地图", isPresented: $showMapChooser, titleVisibility: .visible) {
-            if case .ready(let fix) = service.state {
-                ForEach(MapLauncher.options(latitude: fix.latitude, longitude: fix.longitude,
-                                            title: fix.displayDescription, address: fix.address)) { option in
-                    Button("\(option.label)（\(option.subtitle)）") { MapLauncher.open(option) }
-                }
-                Button("复制坐标") {
-                    MapLauncher.copyCoordinates(latitude: fix.latitude, longitude: fix.longitude)
-                }
-            }
-            Button("取消", role: .cancel) {}
-        }
     }
 
     // MARK: - 状态区块
@@ -152,13 +139,6 @@ struct LocationPickerView: View {
                     onSend(fix)
                     dismiss()
                 }
-            }
-
-            Button {
-                showMapChooser = true
-            } label: {
-                Label("用地图 App 预览", systemImage: "map")
-                    .font(.subheadline)
             }
         }
     }
