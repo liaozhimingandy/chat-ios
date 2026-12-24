@@ -181,14 +181,14 @@ struct MessageRow: View {
     @ViewBuilder
     private func stickerBubble(url: String) -> some View {
         if let link = AimMediaUrl.url(url), !url.isEmpty {
-            AimAsyncImage(url: link) { phase in
+            AimAsyncImage<AnyView>(url: link) { phase in
                 switch phase {
                 case .success(let image):
-                    image.resizable().scaledToFit()
+                    AnyView(image.resizable().scaledToFit())
                 case .failure:
-                    textBubble(text: "[表情]", secondary: true)
+                    AnyView(textBubble(text: "[表情]", secondary: true))
                 default:
-                    ProgressView().frame(width: 72, height: 72)
+                    AnyView(ProgressView().frame(width: 72, height: 72))
                 }
             }
             .frame(maxWidth: 132, maxHeight: 132)
@@ -227,11 +227,11 @@ struct MessageRow: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color.secondary.opacity(0.12))
                 if let imageURL = AimMediaUrl.url(thumb.isEmpty ? url : thumb), !(thumb.isEmpty && url.isEmpty) {
-                    AimAsyncImage(url: imageURL) { phase in
+                    AimAsyncImage<AnyView>(url: imageURL) { phase in
                         if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
+                            AnyView(image.resizable().scaledToFill())
                         } else {
-                            ProgressView()
+                            AnyView(ProgressView())
                         }
                     }
                 } else {
@@ -249,11 +249,11 @@ struct MessageRow: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.65))
                 if let url = AimMediaUrl.url(thumb), !thumb.isEmpty {
-                    AimAsyncImage(url: url) { phase in
+                    AimAsyncImage<AnyView>(url: url) { phase in
                         if case .success(let image) = phase {
-                            image.resizable().scaledToFill()
+                            AnyView(image.resizable().scaledToFill())
                         } else {
-                            Color.clear
+                            AnyView(Color.clear)
                         }
                     }
                 }

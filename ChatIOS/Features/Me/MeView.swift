@@ -148,6 +148,55 @@ struct MeView: View {
     }
 }
 
+
+/// 用户名（user_name）编辑区块。
+/// 与昵称完全分开、允许为空；格式与唯一性最终由服务端判定，本地只给出即时提示。
+private struct ProfileUserNameSection: View {
+    @Binding var draft: String
+    let saved: String
+    let hint: String
+    let busy: Bool
+    let onSave: (String) -> Void
+    let onChange: (String) -> Void
+
+    var body: some View {
+        Section {
+            TextField("例如 zhangsan", text: $draft)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .onChange(of: draft) { _, newValue in
+                    onChange(newValue)
+                }
+            HStack {
+                Button(saved.isEmpty ? "设置用户名" : "修改用户名") {
+                    onSave(draft)
+                }
+                .disabled(busy || draft.trimmingCharacters(in: .whitespaces).isEmpty)
+                if !saved.isEmpty {
+                    Spacer()
+                    Button("清除用户名", role: .destructive) {
+                        onSave("")
+                    }
+                    .disabled(busy)
+                }
+            }
+        } header: {
+            Text("用户名")
+        } footer: {
+            Text(footerText)
+        }
+    }
+
+    private var footerText: String {
+        if !hint.isEmpty { return hint }
+        let rule = "3-32 位，字母开头，只能包含英文字母、数字与下划线；不区分大小写，全局唯一。"
+        if saved.isEmpty {
+            return "当前未设置用户名（不影响登录、聊天与好友功能）。" + rule
+        }
+        return "当前用户名：@" + saved + "。" + rule
+    }
+}
+
 struct ProfileEditView: View {
     @EnvironmentObject private var env: AppEnvironment
     @EnvironmentObject private var auth: AuthRepository
@@ -192,35 +241,12 @@ struct ProfileEditView: View {
                     Text("头像上传依赖媒体接口；当前版本只支持填写已上传图片的 URL。")
                 }
 
-                Section {
-                    TextField("例如 zhangsan", text: $userNameDraft)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .onChange(of: userNameDraft) { _, newValue in
-                            Task { await checkUserNameDraft(newValue) }
-                        }
-                    HStack {
-                        Button(userNameSaved.isEmpty ? "设置用户名" : "修改用户名") {
-                            Task { await saveUserName(userNameDraft) }
-                        }
-                        .disabled(userNameBusy || userNameDraft.trimmingCharacters(in: .whitespaces).isEmpty)
-                        if !userNameSaved.isEmpty {
-                            Spacer()
-                            Button("清除用户名", role: .destructive) {
-                                Task { await saveUserName("") }
-                            }
-                            .disabled(userNameBusy)
-                        }
-                    }
-                } header: {
-                    Text("用户名")
-                } footer: {
-                    Text(userNameHint.isEmpty
-                         ? (userNameSaved.isEmpty
-                            ? "当前未设置用户名（不影响登录、聊天与好友功能）。3–32 位，字母开头，只能包含英文字母、数字与下划线；不区分大小写，全局唯一。"
-                            : "当前用户名：@\(userNameSaved)。3–32 位，字母开头，只能包含英文字母、数字与下划线；不区分大小写，全局唯一。")
-                         : userNameHint)
-                }
+                ProfileUserNameSection(draft: $userNameDraft,
+                                       saved: userNameSaved,
+                                       hint: userNameHint,
+                                       busy: userNameBusy,
+                                       onSave: { value in Task { await saveUserName(value) } },
+                                       onChange: { value in Task { await checkUserNameDraft(value) } })
 
                 if let info {
                     Section("账号信息") {
