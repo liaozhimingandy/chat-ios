@@ -190,7 +190,7 @@ struct MessageRow: View {
 
     /// 表情图片：用显式 `(Phase) -> AnyView` 闭包，避免大文件里的泛型推断失败。
     private func stickerRemoteImage(_ link: URL) -> some View {
-        let render: (AimAsyncImage<AnyView>.Phase) -> AnyView = { phase in
+        let render: (AimImagePhase) -> AnyView = { phase in
             switch phase {
             case .success(let image):
                 return AnyView(image.resizable().scaledToFit())
@@ -246,7 +246,7 @@ struct MessageRow: View {
 
     /// 图片消息：等比填充，加载中显示进度。
     private func remoteFillImage(_ link: URL) -> some View {
-        let render: (AimAsyncImage<AnyView>.Phase) -> AnyView = { phase in
+        let render: (AimImagePhase) -> AnyView = { phase in
             if case .success(let image) = phase { return AnyView(image.resizable().scaledToFill()) }
             return AnyView(ProgressView())
         }
@@ -255,7 +255,7 @@ struct MessageRow: View {
 
     /// 视频封面：等比填充，加载中保持透明（不遮挡播放按钮）。
     private func remoteCoverImage(_ link: URL) -> some View {
-        let render: (AimAsyncImage<AnyView>.Phase) -> AnyView = { phase in
+        let render: (AimImagePhase) -> AnyView = { phase in
             if case .success(let image) = phase { return AnyView(image.resizable().scaledToFill()) }
             return AnyView(Color.clear)
         }

@@ -128,18 +128,26 @@ final class AimImageStore: @unchecked Sendable {
 }
 
 /// 与 `AsyncImage` 用法对齐的图片视图（支持 `{ phase in ... }` 写法）。
+/// 图片加载阶段。
+/// 刻意定义在顶层而不是 `AimAsyncImage<Content>` 内部：嵌套时参数类型会变成
+/// `(AimAsyncImage<Content>.Phase) -> Content`，Swift 必须先确定 `Content` 才能确定
+/// `Phase`，而 `Content` 又要由闭包体推断，于是所有调用点都报
+/// "generic parameter 'Content' could not be inferred"（SwiftUI 的 `AsyncImagePhase`
+/// 同样是顶层类型）。
+enum AimImagePhase {
+    case empty
+    case success(Image)
+    case failure
+}
+
 struct AimAsyncImage<Content: View>: View {
-    enum Phase {
-        case empty
-        case success(Image)
-        case failure
-    }
+    typealias Phase = AimImagePhase
 
     let url: URL?
-    private let content: (Phase) -> Content
-    @State private var phase: Phase = .empty
+    private let content: (AimImagePhase) -> Content
+    @State private var phase: AimImagePhase = .empty
 
-    init(url: URL?, @ViewBuilder content: @escaping (Phase) -> Content) {
+    init(url: URL?, @ViewBuilder content: @escaping (AimImagePhase) -> Content) {
         self.url = url
         self.content = content
         if let url, let hit = AimImageStore.shared.cached(url) {

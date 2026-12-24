@@ -224,7 +224,7 @@ struct StickerPanelView: View {
             if let err = model.stickerError {
                 Text(err).font(.caption2).foregroundStyle(.red).lineLimit(1).padding(.horizontal, 10).padding(.top, 4)
             }
-            tabContent
+            tabContent()
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .background(Color(.secondarySystemBackground))
