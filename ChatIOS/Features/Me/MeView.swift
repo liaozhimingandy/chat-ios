@@ -164,7 +164,7 @@ private struct ProfileUserNameSection: View {
             TextField("例如 zhangsan", text: $draft)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
-                .onChange(of: draft) { _, newValue in
+                .onChange(of: draft) { newValue in
                     onChange(newValue)
                 }
             HStack {

@@ -181,20 +181,26 @@ struct MessageRow: View {
     @ViewBuilder
     private func stickerBubble(url: String) -> some View {
         if let link = AimMediaUrl.url(url), !url.isEmpty {
-            AimAsyncImage<AnyView>(url: link) { phase in
-                switch phase {
-                case .success(let image):
-                    AnyView(image.resizable().scaledToFit())
-                case .failure:
-                    AnyView(textBubble(text: "[表情]", secondary: true))
-                default:
-                    AnyView(ProgressView().frame(width: 72, height: 72))
-                }
-            }
-            .frame(maxWidth: 132, maxHeight: 132)
+            stickerRemoteImage(link)
+                .frame(maxWidth: 132, maxHeight: 132)
         } else {
             textBubble(text: "[表情]", secondary: true)
         }
+    }
+
+    /// 表情图片：用显式 `(Phase) -> AnyView` 闭包，避免大文件里的泛型推断失败。
+    private func stickerRemoteImage(_ link: URL) -> some View {
+        let render: (AimAsyncImage<AnyView>.Phase) -> AnyView = { phase in
+            switch phase {
+            case .success(let image):
+                return AnyView(image.resizable().scaledToFit())
+            case .failure:
+                return AnyView(self.textBubble(text: "[表情]", secondary: true))
+            case .empty:
+                return AnyView(ProgressView().frame(width: 72, height: 72))
+            }
+        }
+        return AimAsyncImage(url: link, content: render)
     }
 
     private func quoteBubble(text: String, sender: String, quoted: String) -> some View {        VStack(alignment: .leading, spacing: 6) {
@@ -227,13 +233,7 @@ struct MessageRow: View {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color.secondary.opacity(0.12))
                 if let imageURL = AimMediaUrl.url(thumb.isEmpty ? url : thumb), !(thumb.isEmpty && url.isEmpty) {
-                    AimAsyncImage<AnyView>(url: imageURL) { phase in
-                        if case .success(let image) = phase {
-                            AnyView(image.resizable().scaledToFill())
-                        } else {
-                            AnyView(ProgressView())
-                        }
-                    }
+                    remoteFillImage(imageURL)
                 } else {
                     Image(systemName: "photo").font(.title2).foregroundStyle(.secondary)
                 }
@@ -244,18 +244,30 @@ struct MessageRow: View {
         .buttonStyle(.plain)
     }
 
+    /// 图片消息：等比填充，加载中显示进度。
+    private func remoteFillImage(_ link: URL) -> some View {
+        let render: (AimAsyncImage<AnyView>.Phase) -> AnyView = { phase in
+            if case .success(let image) = phase { return AnyView(image.resizable().scaledToFill()) }
+            return AnyView(ProgressView())
+        }
+        return AimAsyncImage(url: link, content: render)
+    }
+
+    /// 视频封面：等比填充，加载中保持透明（不遮挡播放按钮）。
+    private func remoteCoverImage(_ link: URL) -> some View {
+        let render: (AimAsyncImage<AnyView>.Phase) -> AnyView = { phase in
+            if case .success(let image) = phase { return AnyView(image.resizable().scaledToFill()) }
+            return AnyView(Color.clear)
+        }
+        return AimAsyncImage(url: link, content: render)
+    }
+
     private func videoBubble(thumb: String, duration: Int) -> some View {
         Button(action: onTapVideo) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.65))
                 if let url = AimMediaUrl.url(thumb), !thumb.isEmpty {
-                    AimAsyncImage<AnyView>(url: url) { phase in
-                        if case .success(let image) = phase {
-                            AnyView(image.resizable().scaledToFill())
-                        } else {
-                            AnyView(Color.clear)
-                        }
-                    }
+                    remoteCoverImage(url)
                 }
                 Image(systemName: "play.circle.fill")
                     .font(.system(size: 40))
