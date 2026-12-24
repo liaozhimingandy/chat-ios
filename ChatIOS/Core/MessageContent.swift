@@ -285,6 +285,14 @@ enum MessageContent {
     /// 1. 新协议 SDK CustomElem envelope：`{data:"<json>", extension:"sticker", description:"[表情]"}`；
     /// 2. 旧协议顶层：`{customType:"sticker", url:"..."}`；
     /// 3. 嵌套 `sticker` / `data` 对象。
+    /// 兼容 version 的三种 JSON 形态（数字 / NSNumber / 字符串），缺省为 1。
+    private static func stickerVersion(_ value: Any?) -> Int {
+        if let v = value as? Int { return v }
+        if let v = value as? NSNumber { return v.intValue }
+        if let s = value as? String, let v = Int(s) { return v }
+        return 1
+    }
+
     private static func parseSticker(_ obj: [String: Any]?, raw: String) -> StickerBody? {
         var candidates: [[String: Any]] = []
         if let obj {
@@ -310,7 +318,7 @@ enum MessageContent {
             if !type.isEmpty && type != "sticker" { continue }
             let format = (candidate["format"] as? String) ?? "png"
             let alt = (candidate["altText"] as? String) ?? ""
-            let version = int(candidate["version"]) ?? 1
+            let version = Self.stickerVersion(candidate["version"])
             return StickerBody(
                 packID: (candidate["packID"] as? String) ?? "",
                 stickerID: (candidate["stickerID"] as? String) ?? "",
