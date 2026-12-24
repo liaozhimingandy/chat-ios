@@ -87,7 +87,7 @@ struct MessageRow: View {
             textBubble(text: "👤 名片：\(nickname)", secondary: true)
         case .sticker(let body):
             if let stickerModel {
-                StickerBubbleView(model: stickerModel, body: body)
+                StickerBubbleView(model: stickerModel, sticker: body)
             } else {
                 stickerBubble(url: body.url)
             }

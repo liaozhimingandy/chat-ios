@@ -103,18 +103,19 @@ struct StickerThumbnailView: View {
 /// text placeholder last. Never blocks text messaging when sticker download fails.
 struct StickerBubbleView: View {
     @ObservedObject var model: ChatViewModel
-    let body: StickerBody
+    /// 表情消息体。**不能叫 `body`**：SwiftUI 的 `var body: some View` 已占用该名字。
+    let sticker: StickerBody
 
     var body: some View {
-        if body.hasStableAsset {
+        if sticker.hasStableAsset {
             let asset = StickerAsset(
-                assetID: body.assetID,
-                packID: body.packID,
-                stickerID: body.stickerID,
-                altText: body.altText,
-                format: body.format,
-                version: body.version,
-                thumbnail: body.thumbnail
+                assetID: sticker.assetID,
+                packID: sticker.packID,
+                stickerID: sticker.stickerID,
+                altText: sticker.altText,
+                format: sticker.format,
+                version: sticker.version,
+                thumbnail: sticker.thumbnail
             )
             ZStack {
                 if let url = model.stickerPaths[model.stickerCacheKey(asset, thumbnail: false)],
@@ -128,7 +129,7 @@ struct StickerBubbleView: View {
                     ProgressView().frame(width: 96, height: 96)
                 }
             }
-            .task(id: "\(model.stickerCacheKey(asset, thumbnail: false))|\(body.assetID)") {
+            .task(id: "\(model.stickerCacheKey(asset, thumbnail: false))|\(sticker.assetID)") {
                 await model.ensureStickerCached(asset, thumbnail: false)
             }
         } else {
@@ -138,7 +139,7 @@ struct StickerBubbleView: View {
 
     @ViewBuilder
     private var fallback: some View {
-        if let url = AimMediaUrl.url(body.url), !body.url.isEmpty {
+        if let url = AimMediaUrl.url(sticker.url), !sticker.url.isEmpty {
             AimAsyncImage(url: url) { phase in
                 switch phase {
                 case .success(let image): image.resizable().scaledToFit()
@@ -153,7 +154,7 @@ struct StickerBubbleView: View {
     }
 
     private var placeholder: some View {
-        Text("[表情] \(body.altText)")
+        Text("[表情] \(sticker.altText)")
             .font(.caption)
             .foregroundStyle(.secondary)
             .padding(.horizontal, 10)
