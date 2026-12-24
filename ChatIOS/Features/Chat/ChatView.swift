@@ -776,8 +776,8 @@ struct ImagePreviewSheet: View {
     var body: some View {
         ZStack {
             Color.black.ignoresSafeArea()
-            if let url = URL(string: urlString) {
-                AsyncImage(url: url) { phase in
+            if let url = AimMediaUrl.url(urlString) {
+                AimAsyncImage(url: url) { phase in
                     switch phase {
                     case .success(let image):
                         image.resizable().scaledToFit().scaleEffect(scale)

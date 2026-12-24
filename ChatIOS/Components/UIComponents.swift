@@ -28,8 +28,8 @@ struct AvatarView: View {
 
     var body: some View {
         Group {
-            if let url = URL(string: url), !url.scheme.isNilOrEmpty {
-                AsyncImage(url: url) { phase in
+            if let url = AimMediaUrl.url(url), !url.scheme.isNilOrEmpty {
+                AimAsyncImage(url: url) { phase in
                     switch phase {
                     case .success(let image):
                         image.resizable().scaledToFill()

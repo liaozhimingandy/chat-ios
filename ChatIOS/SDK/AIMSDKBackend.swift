@@ -40,7 +40,9 @@ final class AIMSDKBackend: AIMBackend, @unchecked Sendable {
             logLevel: 2,
             logToStdout: false,
             engine: "remote",
-            tlsCaPem: server.isSecure ? AppConfig.bundledRootCAPem : nil
+            // 无条件注入内置根证书：Debug 包用明文连内网时它不生效，
+            // Release 走 HTTPS/WSS 时必须能校验 AIM 私有 CA（系统 CA + 私有 CA 同时在信任池）。
+            tlsCaPem: AppConfig.bundledRootCAPem
         )
         do {
             let created = try await AIMClient(config: config)

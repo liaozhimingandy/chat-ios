@@ -655,6 +655,7 @@ final class ChatViewModel: ObservableObject {
             let url = try await repo.cachedAsset(
                 assetID: asset.assetID,
                 format: asset.format,
+                version: asset.version,
                 thumbnail: useThumb,
                 sha256: useThumb ? "" : asset.sha256,
                 forceRefresh: forceRefresh

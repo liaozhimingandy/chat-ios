@@ -236,11 +236,14 @@ final class StickerRepository {
                         guard let self else { return false }
                         let exists = await MainActor.run {
                             FileManager.default.fileExists(
-                                atPath: self.cachedFileURL(assetID: asset.assetID, format: asset.format, thumbnail: false).path)
+                                atPath: self.cachedFileURL(assetID: asset.assetID, format: asset.format,
+                                                           version: asset.version, thumbnail: false,
+                                                           sha256: asset.sha256).path)
                         }
                         if exists { return true }
                         _ = try? await self.cachedAsset(assetID: asset.assetID, format: asset.format,
-                                                        thumbnail: false, sha256: asset.sha256)
+                                                        version: asset.version, thumbnail: false,
+                                                        sha256: asset.sha256)
                         return true
                     }
                 }
@@ -267,12 +270,24 @@ final class StickerRepository {
         }
     }
 
-    private func cacheKey(assetID: String, format: String, thumbnail: Bool) -> String {
-        return "\(sanitize(assetID))\(thumbnail ? "_thumb" : "")_v1.\(extensionFor(format, thumbnail: thumbnail))"
+    /// 磁盘缓存键 = assetID + 版本 + 内容哈希前缀。
+    /// 不能只用 assetID：官方表情包升版后 assetID 不变，只有版本/哈希变化，
+    /// 若键里没有区分就会一直命中旧文件、显示过期素材。
+    private func cacheKey(assetID: String, format: String, version: Int, thumbnail: Bool, sha256: String) -> String {
+        var name = sanitize(assetID)
+        if thumbnail { name += "_thumb" }
+        name += "_v\(max(0, version))"
+        let hash = sha256.lowercased()
+        if !hash.isEmpty {
+            name += "_" + String(hash.prefix(8))
+        }
+        return "\(name).\(extensionFor(format, thumbnail: thumbnail))"
     }
 
-    private func cachedFileURL(assetID: String, format: String, thumbnail: Bool) -> URL {
-        cacheDirectory().appendingPathComponent(cacheKey(assetID: assetID, format: format, thumbnail: thumbnail))
+    private func cachedFileURL(assetID: String, format: String, version: Int = 0,
+                               thumbnail: Bool, sha256: String = "") -> URL {
+        cacheDirectory().appendingPathComponent(
+            cacheKey(assetID: assetID, format: format, version: version, thumbnail: thumbnail, sha256: sha256))
     }
 
     private func touch(_ url: URL) {
@@ -300,30 +315,44 @@ final class StickerRepository {
         return url
     }
 
+    /// Drops a cached signed URL so the next resolve asks AIM Server for a fresh one.
+    private func invalidateRemoteURL(assetID: String, thumbnail: Bool) {
+        urlCache.removeValue(forKey: "\(assetID)#\(thumbnail ? "t" : "f")")
+    }
+
     /// Returns a local cached path, downloading through the signed asset URL when absent.
-    func cachedAsset(assetID: String, format: String = "png", thumbnail: Bool = false,
+    func cachedAsset(assetID: String, format: String = "png", version: Int = 0, thumbnail: Bool = false,
                      sha256: String = "", forceRefresh: Bool = false) async throws -> URL {
         guard !assetID.isEmpty else { throw AimError(kind: .state, message: "表情资源标识为空") }
-        let fileURL = cachedFileURL(assetID: assetID, format: format, thumbnail: thumbnail)
+        // 缩略图没有内容哈希（服务端只对原图返回 sha256），文件名里就不带哈希段。
+        let hashForName = thumbnail ? "" : sha256
+        let fileURL = cachedFileURL(assetID: assetID, format: format, version: version,
+                                    thumbnail: thumbnail, sha256: hashForName)
         if !forceRefresh, FileManager.default.fileExists(atPath: fileURL.path) {
             touch(fileURL)
             return fileURL
         }
-        let remote = try await resolveRemoteURL(assetID: assetID, thumbnail: thumbnail)
         var lastError: Error?
-        var bytes: Data?
-        for attempt in 0..<3 {
-            do {
-                bytes = try await http.download(url: remote)
-                break
-            } catch {
-                lastError = error
-                if attempt < 2 {
-                    try? await Task.sleep(nanoseconds: UInt64(350_000 * (attempt + 1)))
+        var downloaded: Data?
+        // 两轮：第一轮用现有（可能已过期的）签名地址，全部失败后丢弃地址缓存重新签名再试，
+        // 避免签名过期后表情永久显示失败。
+        for round in 0..<2 {
+            if round > 0 { invalidateRemoteURL(assetID: assetID, thumbnail: thumbnail) }
+            let remote = try await resolveRemoteURL(assetID: assetID, thumbnail: thumbnail)
+            for attempt in 0..<3 {
+                do {
+                    downloaded = try await http.download(url: remote)
+                    break
+                } catch {
+                    lastError = error
+                    if attempt < 2 {
+                        try? await Task.sleep(nanoseconds: UInt64(350_000 * (attempt + 1)))
+                    }
                 }
             }
+            if downloaded != nil { break }
         }
-        guard let data = bytes else {
+        guard let data = downloaded else {
             throw lastError ?? AimError(kind: .network, message: "表情下载失败", retryable: true)
         }
         if !thumbnail, !sha256.isEmpty {
@@ -382,7 +411,7 @@ final class StickerRepository {
         }
     }
 
-    /// 缓存文件名 = sanitize(assetID) + ("_thumb")? + "_v1.<ext>"；
+    /// 缓存文件名 = sanitize(assetID) + ("_thumb")? + "_v<version>" + ("_<sha256 前 8 位>")? + ".<ext>"；
     /// 用「sanitize(assetID) + "_"」做前缀，既覆盖缩略图，也避免一个 assetID 是另一个前缀时误判。
     private func isPinnedFile(_ fileName: String) -> Bool {
         pinnedAssetIDs.contains { fileName.hasPrefix(sanitize($0) + "_") }

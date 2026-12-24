@@ -160,9 +160,11 @@ struct QRNameCardView: View {
     }
 
     private func loadAvatarIfNeeded() async {
-        guard avatar == nil, let url = URL(string: avatarURL), !avatarURL.isEmpty else { return }
-        if let data = try? await URLSession.shared.data(from: url).0 {
-            avatar = UIImage(data: data)
+        // 头像也要走 AIM 私有 CA 信任链，否则自签域名下名片里永远没有头像；
+        // URL 先做旧数据归一化（历史数据可能存的是内网地址）。
+        guard avatar == nil, let url = AimMediaUrl.url(avatarURL), !avatarURL.isEmpty else { return }
+        if let image = await AimImageStore.shared.image(for: url) {
+            avatar = image
         }
     }
 

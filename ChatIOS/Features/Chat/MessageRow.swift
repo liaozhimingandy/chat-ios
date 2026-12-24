@@ -180,8 +180,8 @@ struct MessageRow: View {
     /// 旧协议贴纸兜底（仅 url）；新协议走 StickerBubbleView 的稳定 assetID 解析链路。
     @ViewBuilder
     private func stickerBubble(url: String) -> some View {
-        if let link = URL(string: url), !url.isEmpty {
-            AsyncImage(url: link) { phase in
+        if let link = AimMediaUrl.url(url), !url.isEmpty {
+            AimAsyncImage(url: link) { phase in
                 switch phase {
                 case .success(let image):
                     image.resizable().scaledToFit()
@@ -226,8 +226,8 @@ struct MessageRow: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .fill(Color.secondary.opacity(0.12))
-                if let imageURL = URL(string: thumb.isEmpty ? url : thumb), !(thumb.isEmpty && url.isEmpty) {
-                    AsyncImage(url: imageURL) { phase in
+                if let imageURL = AimMediaUrl.url(thumb.isEmpty ? url : thumb), !(thumb.isEmpty && url.isEmpty) {
+                    AimAsyncImage(url: imageURL) { phase in
                         if case .success(let image) = phase {
                             image.resizable().scaledToFill()
                         } else {
@@ -248,8 +248,8 @@ struct MessageRow: View {
         Button(action: onTapVideo) {
             ZStack {
                 RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.black.opacity(0.65))
-                if let url = URL(string: thumb), !thumb.isEmpty {
-                    AsyncImage(url: url) { phase in
+                if let url = AimMediaUrl.url(thumb), !thumb.isEmpty {
+                    AimAsyncImage(url: url) { phase in
                         if case .success(let image) = phase {
                             image.resizable().scaledToFill()
                         } else {

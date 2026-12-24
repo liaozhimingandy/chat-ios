@@ -138,8 +138,8 @@ struct StickerBubbleView: View {
 
     @ViewBuilder
     private var fallback: some View {
-        if let url = URL(string: body.url), !body.url.isEmpty {
-            AsyncImage(url: url) { phase in
+        if let url = AimMediaUrl.url(body.url), !body.url.isEmpty {
+            AimAsyncImage(url: url) { phase in
                 switch phase {
                 case .success(let image): image.resizable().scaledToFit()
                 case .failure: placeholder
