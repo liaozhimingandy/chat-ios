@@ -125,6 +125,16 @@ final class AimImageStore: @unchecked Sendable {
         if let image { cache.setObject(image, forKey: url as NSURL) }
         return image
     }
+/// 下载原始数据（视频/文件保存用），复用同一条带内置根证书信任的会话。
+    func data(for url: URL) async -> Data? {
+        do {
+            let (data, response) = try await session.data(from: url)
+            guard let http = response as? HTTPURLResponse, (200..<300).contains(http.statusCode) else { return nil }
+            return data
+        } catch {
+            return nil
+        }
+    }
 }
 
 /// 与 `AsyncImage` 用法对齐的图片视图（支持 `{ phase in ... }` 写法）。

@@ -548,13 +548,19 @@ struct ChatView: View {
     @ViewBuilder
     private func contextMenu(for message: ChatMessage) -> some View {
         if !model.isSelecting && !message.isRevoked && !message.isNotice {
-            Button {
-                model.beginSelection(with: message)
-            } label: { Label("多选", systemImage: "checkmark.circle") }
-
+            // 与 Android 统一的微信式条目顺序：复制 → 转发 → 多选 → 引用 → 收藏/保存 → 撤回 → 重发 → 删除
             Button {
                 UIPasteboard.general.string = message.preview
             } label: { Label("复制", systemImage: "doc.on.doc") }
+
+            Button {
+                forwardMessage = message
+                showForward = true
+            } label: { Label("转发", systemImage: "arrowshape.turn.up.right") }
+
+            Button {
+                model.beginSelection(with: message)
+            } label: { Label("多选", systemImage: "checkmark.circle") }
 
             Button {
                 model.quoted = message
@@ -563,11 +569,33 @@ struct ChatView: View {
 
             if case .image(let url, let thumb, _, _, _) = message.body {
                 Button {
+                    Task {
+                        if let link = AimMediaUrl.url(url) {
+                            let result = await MediaSaver.saveImage(link)
+                            if let tip = MediaSaver.message(for: result, kind: "图片") { model.errorMessage = tip }
+                        } else {
+                            model.errorMessage = "图片地址无效"
+                        }
+                    }
+                } label: { Label("保存图片", systemImage: "square.and.arrow.down") }
+                Button {
                     Task { await model.addChatImageAsSticker(imageURL: url, thumbURL: thumb, sourceType: "original_image") }
                 } label: { Label("收藏原图", systemImage: "photo.badge.plus") }
                 Button {
                     Task { await model.addChatImageAsSticker(imageURL: url, thumbURL: thumb, sourceType: "custom_sticker") }
                 } label: { Label("转换为自定义表情", systemImage: "face.smiling") }
+            }
+            if case .video(let url, _, _, _) = message.body {
+                Button {
+                    Task {
+                        if let link = AimMediaUrl.url(url) {
+                            let result = await MediaSaver.saveVideo(link)
+                            if let tip = MediaSaver.message(for: result, kind: "视频") { model.errorMessage = tip }
+                        } else {
+                            model.errorMessage = "视频地址无效"
+                        }
+                    }
+                } label: { Label("保存视频", systemImage: "square.and.arrow.down") }
             }
             if case .sticker(let sticker) = message.body, sticker.hasStableAsset {
                 Button {
@@ -582,21 +610,16 @@ struct ChatView: View {
                 }
             }
 
-            Button {
-                forwardMessage = message
-                showForward = true
-            } label: { Label("转发", systemImage: "arrowshape.turn.up.right") }
+            if message.isMine(model.me), !message.clientMsgID.isEmpty {
+                Button(role: .destructive) {
+                    Task { await model.revoke(message) }
+                } label: { Label("撤回", systemImage: "arrow.uturn.backward") }
+            }
 
             if message.status == MessageStatus.failed {
                 Button {
                     Task { await model.retry(message) }
                 } label: { Label("重新发送", systemImage: "arrow.clockwise") }
-            }
-
-            if message.isMine(model.me), !message.clientMsgID.isEmpty {
-                Button(role: .destructive) {
-                    Task { await model.revoke(message) }
-                } label: { Label("撤回", systemImage: "arrow.uturn.backward") }
             }
 
             Button(role: .destructive) {
