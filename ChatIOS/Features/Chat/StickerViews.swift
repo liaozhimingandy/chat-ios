@@ -184,6 +184,8 @@ struct StickerPanelView: View {
     private let emojiColumns = Array(repeating: GridItem(.flexible(), spacing: 4), count: 8)
 
     @State private var detailPack: StickerPack?
+    @State private var showMarket = false
+    @State private var showManage = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -211,6 +213,12 @@ struct StickerPanelView: View {
                 }
                 if model.stickerLoading { ProgressView().scaleEffect(0.7) }
                 Button {
+                    showMarket = true
+                } label: { Image(systemName: "bag").font(.caption) }
+                Button {
+                    showManage = true
+                } label: { Image(systemName: "slider.horizontal.3").font(.caption) }
+                Button {
                     Task { await model.refreshStickerUserState() }
                 } label: { Image(systemName: "arrow.clockwise").font(.caption) }
                 .padding(.trailing, 2)
@@ -230,6 +238,26 @@ struct StickerPanelView: View {
         .background(Color(.secondarySystemBackground))
         .sheet(item: $detailPack) { pack in
             StickerPackDetailSheet(pack: pack, model: model)
+        }
+        .sheet(isPresented: $showMarket) {
+            NavigationStack {
+                StickerMarketView()
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button("关闭") { showMarket = false }
+                        }
+                    }
+            }
+        }
+        .sheet(isPresented: $showManage) {
+            NavigationStack {
+                StickerManageView()
+                    .toolbar {
+                        ToolbarItem(placement: .navigationBarLeading) {
+                            Button("关闭") { showManage = false }
+                        }
+                    }
+            }
         }
         .sheet(item: Binding(
             get: { model.stickerPreview },

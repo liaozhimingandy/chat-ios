@@ -154,6 +154,12 @@ struct StickerPack: Codable, Equatable, Identifiable, Sendable {
     var updatedAt: String = ""
     var installed: Bool = false
     var sortOrder: Int = 0
+    /// 市场运营字段：官方精选（服务端 im_sticker_pack.featured）。
+    var featured: Bool = false
+    /// 真实下载量（服务端首次安装时累加）。
+    var downloadCount: Int64 = 0
+    /// 本用户安装时间（ISO8601，未安装为空）。
+    var installedAt: String = ""
     var stickers: [StickerAsset] = []
 
     var id: String { packID }
@@ -161,7 +167,7 @@ struct StickerPack: Codable, Equatable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case packID, name, description, category, coverAssetID, version, author, sourceURL, license, attribution,
              licenseNotes, commercialUse, modificationAllowed, redistributionAllowed, downloadSize, stickerCount,
-             createdAt, updatedAt, installed, sortOrder, stickers
+             createdAt, updatedAt, installed, sortOrder, featured, downloadCount, installedAt, stickers
     }
 
     init(packID: String, name: String = "", description: String = "", category: String = "",
@@ -169,7 +175,8 @@ struct StickerPack: Codable, Equatable, Identifiable, Sendable {
          license: String = "", attribution: String = "", licenseNotes: String = "",
          commercialUse: Bool = false, modificationAllowed: Bool = false, redistributionAllowed: Bool = false,
          downloadSize: Int64 = 0, stickerCount: Int = 0, createdAt: String = "", updatedAt: String = "",
-         installed: Bool = false, sortOrder: Int = 0, stickers: [StickerAsset] = []) {
+         installed: Bool = false, sortOrder: Int = 0, featured: Bool = false, downloadCount: Int64 = 0,
+         installedAt: String = "", stickers: [StickerAsset] = []) {
         self.packID = packID
         self.name = name.isEmpty ? packID : name
         self.description = description
@@ -216,8 +223,44 @@ struct StickerPack: Codable, Equatable, Identifiable, Sendable {
         updatedAt = (try? c.decode(String.self, forKey: .updatedAt)) ?? ""
         installed = (try? c.decode(Bool.self, forKey: .installed)) ?? false
         sortOrder = (try? c.decode(Int.self, forKey: .sortOrder)) ?? 0
+        featured = (try? c.decode(Bool.self, forKey: .featured)) ?? false
+        downloadCount = (try? c.decode(Int64.self, forKey: .downloadCount)) ?? 0
+        installedAt = (try? c.decode(String.self, forKey: .installedAt)) ?? ""
         stickers = (try? c.decode([StickerAsset].self, forKey: .stickers)) ?? []
     }
+}
+
+/// 市场分类（key + 该分类下表情包数量，来自服务端真实统计）。
+struct StickerCategoryCount: Equatable, Sendable, Identifiable {
+    var key: String
+    var count: Int
+    var id: String { key }
+}
+
+/// 市场排序：与服务端 `sort` 参数一一对应。
+enum StickerMarketSort: String, CaseIterable, Sendable {
+    case recommend
+    case hot
+    case new
+
+    var label: String {
+        switch self {
+        case .recommend: return "推荐"
+        case .hot: return "热门"
+        case .new: return "最新"
+        }
+    }
+}
+
+/// 一页市场数据（服务端分页 + 分类统计）。
+struct StickerMarketPage: Equatable, Sendable {
+    var packs: [StickerPack] = []
+    var categories: [String] = []
+    var categoryCounts: [StickerCategoryCount] = []
+    var total: Int = 0
+    var page: Int = 1
+    var pageSize: Int = 20
+    var hasMore: Bool = false
 }
 
 struct StickerCatalog: Equatable, Sendable {

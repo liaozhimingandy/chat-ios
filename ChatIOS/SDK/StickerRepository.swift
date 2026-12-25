@@ -83,6 +83,36 @@ final class StickerRepository {
         return catalog
     }
 
+    /// 市场目录：分类 / 关键词 / 排序 / 分页全部由服务端处理，客户端不做本地过滤与假数据。
+    func marketPacks(category: String = "", keyword: String = "", sort: StickerMarketSort = .recommend,
+                     page: Int = 1, pageSize: Int = 20) async throws -> StickerMarketPage {
+        let data = try await request("/sticker/packs", body: [
+            "category": category,
+            "keyword": keyword,
+            "sort": sort.rawValue,
+            "page": page,
+            "pageSize": pageSize,
+        ])
+        var result = StickerMarketPage()
+        result.packs = decodePacks(data["packs"])
+        result.categories = (data["categories"] as? [String]) ?? []
+        if let counts = data["categoryCounts"] as? [[String: Any]] {
+            result.categoryCounts = counts.compactMap { obj in
+                guard let key = obj["key"] as? String, !key.isEmpty else { return nil }
+                return StickerCategoryCount(key: key, count: (obj["count"] as? Int) ?? 0)
+            }
+        }
+        if result.categoryCounts.isEmpty {
+            // 老服务端只返回字符串数组：数量未知时显示 0，不臆造统计。
+            result.categoryCounts = result.categories.map { StickerCategoryCount(key: $0, count: 0) }
+        }
+        result.total = (data["total"] as? Int) ?? result.packs.count
+        result.page = (data["page"] as? Int) ?? page
+        result.pageSize = (data["pageSize"] as? Int) ?? pageSize
+        result.hasMore = (data["hasMore"] as? Bool) ?? false
+        return result
+    }
+
     func installedPacks() async throws -> [StickerPack] {
         let data = try await request("/sticker/user/packs")
         return decodePacks(data["packs"])
@@ -441,5 +471,70 @@ final class StickerRepository {
         try? FileManager.default.removeItem(at: snapshotURL())
         pinnedAssetIDs.removeAll()
         urlCache.removeAll()
+    }
+
+    // MARK: - 市场安装 / 单包缓存
+
+    /// 单个表情包占用的本地字节数（原图 + 缩略图）。
+    func packCacheBytes(_ pack: StickerPack) -> Int64 {
+        let prefixes = packCachePrefixes(pack)
+        guard !prefixes.isEmpty else { return 0 }
+        let dir = cacheDirectory()
+        guard let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey]) else { return 0 }
+        var total: Int64 = 0
+        for url in files where prefixes.contains(where: { url.lastPathComponent.hasPrefix($0) }) {
+            if let size = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) {
+                total += Int64(size)
+            }
+        }
+        return total
+    }
+
+    /// 只删这个表情包在本机的缓存文件；官方对象存储资源与历史消息引用保持有效。
+    func clearPackCache(_ pack: StickerPack) {
+        let prefixes = packCachePrefixes(pack)
+        guard !prefixes.isEmpty else { return }
+        let dir = cacheDirectory()
+        if let files = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            for url in files where prefixes.contains(where: { url.lastPathComponent.hasPrefix($0) }) {
+                try? FileManager.default.removeItem(at: url)
+            }
+        }
+        for asset in pack.stickers {
+            invalidateRemoteURL(assetID: asset.assetID, thumbnail: false)
+            invalidateRemoteURL(assetID: asset.assetID, thumbnail: true)
+            pinnedAssetIDs.remove(sanitize(asset.assetID))
+        }
+    }
+
+    private func packCachePrefixes(_ pack: StickerPack) -> [String] {
+        var ids = pack.stickers.map(\.assetID).filter { !$0.isEmpty }
+        if !pack.coverAssetID.isEmpty { ids.append(pack.coverAssetID) }
+        return Array(Set(ids.map { sanitize($0) }))
+    }
+
+    /// 逐张下载并校验，实时回调「已处理 / 总数」；已缓存的文件同样计入，进度只增不减。
+    func installPack(_ pack: StickerPack, limit: Int = 300,
+                     onProgress: @escaping @MainActor (Int, Int) -> Void) async -> Int {
+        var stickers = pack.stickers.filter { !$0.assetID.isEmpty }
+        if stickers.isEmpty, !pack.packID.isEmpty {
+            stickers = (try? await packDetail(packID: pack.packID))?.stickers.filter { !$0.assetID.isEmpty } ?? []
+        }
+        // 封面也提前拉一份，市场卡片才能立刻出图。
+        if !pack.coverAssetID.isEmpty {
+            _ = try? await cachedAsset(assetID: pack.coverAssetID, format: "png", thumbnail: true)
+        }
+        guard !stickers.isEmpty else { return 0 }
+        let targets = Array(stickers.prefix(max(1, limit)))
+        pinAssets(targets.map(\.assetID))
+        var fetched = 0
+        for (index, asset) in targets.enumerated() {
+            let ok = (try? await cachedAsset(assetID: asset.assetID, format: asset.format,
+                                             version: asset.version, thumbnail: false,
+                                             sha256: asset.sha256)) != nil
+            if ok { fetched += 1 }
+            await onProgress(index + 1, targets.count)
+        }
+        return fetched
     }
 }

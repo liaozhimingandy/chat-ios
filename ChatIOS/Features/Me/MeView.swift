@@ -52,6 +52,19 @@ struct MeView: View {
 
                 Section {
                     NavigationLink {
+                        StickerMarketView()
+                    } label: {
+                        SettingsRow(title: "表情市场", icon: "face.smiling.inverse", iconTint: .yellow)
+                    }
+                    NavigationLink {
+                        StickerManageView()
+                    } label: {
+                        SettingsRow(title: "表情管理", icon: "square.grid.2x2.fill", iconTint: .mint)
+                    }
+                }
+
+                Section {
+                    NavigationLink {
                         AccountSecurityView()
                     } label: {
                         SettingsRow(title: "账号与安全", icon: "lock.shield.fill", iconTint: .blue)
