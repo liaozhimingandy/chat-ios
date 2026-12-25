@@ -57,6 +57,28 @@ struct AuthAPI {
         _ = try await http.data(url: url, body: [:], bearer: accessToken)
     }
 
+    /// 上传头像（`/object/avatar_upload`）：服务端把对象写成 `group_name=avatar` 并永久保留。
+    ///
+    /// 图片以 base64 放在 JSON 里（裁剪后 640px 方形 JPEG 通常 30~120KB），
+    /// 省掉客户端实现 multipart 直传 S3 的复杂度；服务端限制 2MB 并校验文件头。
+    func uploadAvatar(server: ServerConfig,
+                      accessToken: String,
+                      imageData: Data,
+                      contentType: String = "image/jpeg") async throws -> String {
+        guard let url = server.endpoint("/object/avatar_upload") else {
+            throw AimError.state("服务器地址无效")
+        }
+        let data = try await http.data(url: url,
+                                       body: ["contentType": contentType,
+                                              "data": imageData.base64EncodedString()],
+                                       bearer: accessToken)
+        let objectURL = data["url"] as? String ?? ""
+        guard !objectURL.isEmpty else {
+            throw AimError.state("头像上传结果缺少 URL")
+        }
+        return objectURL
+    }
+
     func logoutAll(server: ServerConfig, accessToken: String) async throws -> Int {
         guard let url = server.endpoint("/auth/logout-all") else { throw AimError.state("服务器地址无效") }
         let data = try await http.data(url: url, body: [:], bearer: accessToken)

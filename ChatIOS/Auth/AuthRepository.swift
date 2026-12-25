@@ -351,6 +351,18 @@ final class AuthRepository: ObservableObject {
 
     // MARK: - 设备管理 / 二维码
 
+    /// 上传头像图片，返回可直接写入个人资料的 URL。
+    ///
+    /// 与消息媒体上传分开：头像由服务端代理写入 `group_name=avatar` 分组，永久保留，
+    /// 不会在聊天媒体的按天清理里被删掉。
+    func uploadAvatar(imageData: Data, contentType: String = "image/jpeg") async throws -> String {
+        guard let token = session?.token else { throw AimError.auth("尚未登录") }
+        return try await authAPI.uploadAvatar(server: settings.server,
+                                              accessToken: token,
+                                              imageData: imageData,
+                                              contentType: contentType)
+    }
+
     func devices() async throws -> [AimDevice] {
         guard let token = session?.token else { throw AimError.auth("尚未登录") }
         return try await authAPI.devices(server: settings.server, accessToken: token)

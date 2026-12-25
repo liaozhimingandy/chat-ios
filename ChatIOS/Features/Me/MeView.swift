@@ -338,23 +338,19 @@ struct ProfileEditView: View {
             error = "头像处理失败，请重试"
             return
         }
-        let name = "avatar_\(Int(Date().timeIntervalSince1970)).jpg"
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
         do {
-            try data.write(to: url)
-            let uploaded = try await auth.backend.uploadFile(path: url.path, name: name, contentType: "image/jpeg")
+            // 头像走服务端专用接口：对象以 group_name=avatar 永久保留，不参与聊天媒体按天清理。
+            let uploadedURL = try await auth.uploadAvatar(imageData: data, contentType: "image/jpeg")
             let trimmedNickname = nickname.trimmingCharacters(in: .whitespaces)
-            try await auth.backend.updateSelfInfo(nickname: trimmedNickname, faceURL: uploaded.url)
-            faceURL = uploaded.url
+            try await auth.backend.updateSelfInfo(nickname: trimmedNickname, faceURL: uploadedURL)
+            faceURL = uploadedURL
             auth.updateSession { session in
-                session.faceURL = uploaded.url
+                session.faceURL = uploadedURL
                 if !trimmedNickname.isEmpty { session.nickname = trimmedNickname }
             }
-            try? FileManager.default.removeItem(at: url)
             cropImage = nil
             env.toast = "头像已更新"
         } catch {
-            try? FileManager.default.removeItem(at: url)
             self.error = error.asAimError.displayMessage
         }
     }
