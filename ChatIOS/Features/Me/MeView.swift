@@ -1,4 +1,6 @@
 import SwiftUI
+import PhotosUI
+import UIKit
 
 struct MeView: View {
     @EnvironmentObject private var env: AppEnvironment
@@ -209,6 +211,11 @@ struct ProfileEditView: View {
     @State private var error: String?
     @State private var info: AimUser?
 
+    // 头像：点选 → 微信式全屏裁剪页 → 裁剪压缩后立即上传并写回个人资料
+    @State private var avatarItem: PhotosPickerItem?
+    @State private var cropImage: UIImage?
+    @State private var uploadingAvatar = false
+
     // 用户名（user_name）：与昵称完全分开，可为空。格式与唯一性由服务端最终判定，
     // 本地只做即时输入提示，避免把客户端的宽松判断当成权威规则。
     @State private var userNameDraft = ""
@@ -224,7 +231,27 @@ struct ProfileEditView: View {
                 Section {
                     HStack {
                         Spacer()
-                        AvatarView(url: faceURL, name: nickname.isEmpty ? "我" : nickname, size: 82)
+                        PhotosPicker(selection: $avatarItem, matching: .images) {
+                            ZStack(alignment: .bottomTrailing) {
+                                AvatarView(url: faceURL, name: nickname.isEmpty ? "我" : nickname, size: 82)
+                                Image(systemName: "camera.fill")
+                                    .font(.system(size: 11, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                    .frame(width: 26, height: 26)
+                                    .background(Color.accentColor, in: Circle())
+                                    .overlay(Circle().stroke(Color(.systemBackground), lineWidth: 2))
+                                    .offset(x: 2, y: 2)
+                            }
+                        }
+                        .disabled(uploadingAvatar)
+                        Spacer()
+                    }
+                    .listRowBackground(Color.clear)
+                    HStack {
+                        Spacer()
+                        Text(uploadingAvatar ? "头像上传中…" : "点击头像从相册选择")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
                         Spacer()
                     }
                     .listRowBackground(Color.clear)
@@ -234,12 +261,12 @@ struct ProfileEditView: View {
                     TextField("昵称", text: $nickname)
                 }
                 Section {
-                    TextField("头像 URL（https）", text: $faceURL)
+                    TextField("头像 URL（高级）", text: $faceURL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                 } footer: {
-                    Text("头像上传依赖媒体接口；当前版本只支持填写已上传图片的 URL。")
+                    Text("点头像可从相册选图并裁剪，确认后立即上传；也可以直接填写已上传图片的 URL。")
                 }
 
                 ProfileUserNameSection(draft: $userNameDraft,
@@ -274,6 +301,61 @@ struct ProfileEditView: View {
             }
             .task { await load() }
             .overlay { if saving { LoadingOverlay(text: "保存中…") } }
+            .onChange(of: avatarItem) { item in
+                guard let item else { return }
+                Task { @MainActor in
+                    defer { avatarItem = nil }
+                    guard let data = try? await item.loadTransferable(type: Data.self),
+                          let picked = UIImage(data: data) else {
+                        self.error = "图片读取失败，请重新选择"
+                        return
+                    }
+                    self.error = nil
+                    cropImage = picked.normalizedForCrop()
+                }
+            }
+            .fullScreenCover(isPresented: Binding(
+                get: { cropImage != nil },
+                set: { shown in if !shown && !uploadingAvatar { cropImage = nil } }
+            )) {
+                if let image = cropImage {
+                    AvatarCropView(
+                        image: image,
+                        busy: uploadingAvatar,
+                        onCancel: { if !uploadingAvatar { cropImage = nil } },
+                        onConfirm: { cropped in Task { await applyAvatar(cropped) } }
+                    )
+                }
+            }
+        }
+    }
+
+    /// 裁剪结果直接上传并写回资料，省掉再点一次「保存」（与微信一致）。
+    private func applyAvatar(_ image: UIImage) async {
+        uploadingAvatar = true
+        defer { uploadingAvatar = false }
+        guard let data = image.avatarJPEGData() else {
+            error = "头像处理失败，请重试"
+            return
+        }
+        let name = "avatar_\(Int(Date().timeIntervalSince1970)).jpg"
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(name)
+        do {
+            try data.write(to: url)
+            let uploaded = try await auth.backend.uploadFile(path: url.path, name: name, contentType: "image/jpeg")
+            let trimmedNickname = nickname.trimmingCharacters(in: .whitespaces)
+            try await auth.backend.updateSelfInfo(nickname: trimmedNickname, faceURL: uploaded.url)
+            faceURL = uploaded.url
+            auth.updateSession { session in
+                session.faceURL = uploaded.url
+                if !trimmedNickname.isEmpty { session.nickname = trimmedNickname }
+            }
+            try? FileManager.default.removeItem(at: url)
+            cropImage = nil
+            env.toast = "头像已更新"
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            self.error = error.asAimError.displayMessage
         }
     }
 
