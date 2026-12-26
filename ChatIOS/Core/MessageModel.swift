@@ -283,7 +283,10 @@ struct AimDeviceEvent: Identifiable, Equatable, Sendable {
 }
 
 /// 多端同步设置文档（SDK `auth.getSettings` / `auth.saveSettings`）。
-struct AimUserSettingsDoc: Equatable, Sendable {
+///
+/// `values` 是服务端原样回传的 JSON 对象，元素类型未知（`Any`），严格意义上不可 Sendable；
+/// 这里按「解码后只读」的约定显式声明 `@unchecked Sendable`，否则在 Sendable 协议里无法返回。
+struct AimUserSettingsDoc: Equatable, @unchecked Sendable {
     var version: Int = 0
     var updatedAt: Int64 = 0
     var values: [String: Any] = [:]
