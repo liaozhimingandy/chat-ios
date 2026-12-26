@@ -363,24 +363,35 @@ final class AuthRepository: ObservableObject {
                                               contentType: contentType)
     }
 
+    // MARK: - 账户中心（设备 / 扫码）
+    //
+    // 这里只做「取当前登录态 + 转调 SDK」，/auth 的请求拼装、Bearer 头、错误码映射
+    // 全部在 SDK Core 里（与 Android 同一套实现），端上不再各写一份 HTTP。
+
     func devices() async throws -> [AimDevice] {
-        guard let token = session?.token else { throw AimError.auth("尚未登录") }
-        return try await authAPI.devices(server: settings.server, accessToken: token)
+        guard session != nil else { throw AimError.auth("尚未登录") }
+        return try await backend.devices()
     }
 
     func revokeDevice(_ deviceID: String) async throws {
-        guard let token = session?.token else { throw AimError.auth("尚未登录") }
-        try await authAPI.revokeDevice(server: settings.server, accessToken: token, deviceID: deviceID)
+        guard session != nil else { throw AimError.auth("尚未登录") }
+        try await backend.revokeDevice(deviceID)
+    }
+
+    /// 下线除本机外的其它设备；返回被撤销的数量。
+    func revokeOtherDevices() async throws -> Int {
+        guard session != nil else { throw AimError.auth("尚未登录") }
+        return try await backend.revokeOtherDevices()
     }
 
     func logoutAllDevices() async throws -> Int {
-        guard let token = session?.token else { throw AimError.auth("尚未登录") }
-        return try await authAPI.logoutAll(server: settings.server, accessToken: token)
+        guard session != nil else { throw AimError.auth("尚未登录") }
+        return try await backend.logoutAllDevices()
     }
 
     func scanQrLogin(qrContent: String) async throws -> QrLoginTarget {
-        guard let token = session?.token else { throw AimError.auth("尚未登录") }
-        let target = try await authAPI.scanQr(server: settings.server, accessToken: token, qrContent: qrContent)
+        guard session != nil else { throw AimError.auth("尚未登录") }
+        let target = try await backend.scanQrLogin(ticket: qrContent)
         guard !target.qrLoginID.isEmpty else {
             throw AimError(kind: .sdk, message: "二维码无效或已过期")
         }
@@ -388,9 +399,8 @@ final class AuthRepository: ObservableObject {
     }
 
     func confirmQrLogin(_ target: QrLoginTarget, approve: Bool) async throws -> String {
-        guard let token = session?.token else { throw AimError.auth("尚未登录") }
-        return try await authAPI.confirmQr(server: settings.server, accessToken: token,
-                                           qrLoginID: target.qrLoginID, approve: approve)
+        guard session != nil else { throw AimError.auth("尚未登录") }
+        return try await backend.confirmQrLogin(qrLoginID: target.qrLoginID, approve: approve)
     }
 
     // MARK: - 资料

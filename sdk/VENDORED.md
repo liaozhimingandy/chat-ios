@@ -8,11 +8,11 @@
 | 项 | 值 |
 | --- | --- |
 | 上游仓库 | `git@github.com:liaozhimingandy/aim-sdk-core.git` |
-| 版本 | `sha-8e3159`（以 `sdk/build-info.json` 为准） |
-| 上游 commit | `8e3159a445cfc5b597b68fc637a5398d025bc493`（`main`，含 `im.*Invite` 二维码邀请全套 API） |
-| CI 运行 | workflow run `51090337351`（`ios` job 全绿：构建 → 切片校验 → dist 包 iOS 模拟器真实编译 → 上游 macOS `swift test`） |
-| artifact | `aim-sdk-ios-xcframework`（artifact id `17561321648`）→ `aim-sdk-ios-sha-8e3159.zip`，sha256 `545bb54be0028e09176219f28d1a5c46a492812ae50d3ecf6fb982bccbaa402d` |
-| 放入日期 | 2026-12-23 |
+| 版本 | `sha-6333ea`（以 `sdk/build-info.json` 为准） |
+| 上游 commit | `6333ea789eae1ae50f5b52cd93cbe8c71174f8cb`（`main`，含账户中心 `auth.*` 9 个方法与「鉴权失败不踢 IM 会话」修复） |
+| CI 运行 | workflow run `51922820707`（`ios` job 全绿：构建 → 切片校验 → dist 包 iOS 模拟器真实编译 → 上游 macOS `swift test`） |
+| artifact | release `sdk-latest` 资产 `aim-sdk-ios-xcframework.zip`（2026-12-26 起 iOS 包也发布到 release，可匿名拉取）→ 解压目录 `aim-sdk-ios-sha-6333ea/`，zip 26,110,947 字节 |
+| 放入日期 | 2026-12-26 |
 
 **除 `Sources/CAIM/shim.c`（见文末「本地补丁」）外，本目录与官方 zip 解压结果逐字节一致**：
 没有重写 `Package.swift`、没有改 `module.modulemap`、没有给 Swift 源码打补丁，也没有裁剪切片。
@@ -47,7 +47,8 @@ packages:
 早前本目录是"手工 vendored + 本地打补丁"的形态，做过三件事：重写 `Package.swift` 去掉
 `unsafeFlags`、改 `module.modulemap` 去掉 `link "aim_sdk"`、给 `AIMMediaEngine` 补
 `public override init()`。这三处改动现在都已在上游（`fe2edc4` 起），并且上游 CI 直接产出
-带 `binaryTarget` 的发布包，所以本地补丁全部删除。
+带 `binaryTarget` 的发布包，所以这三处补丁已删除，只剩 `Sources/CAIM/shim.c` 一个空编译单元
+（原因见文末「本地补丁」）。
 
 二进制体积方面，上游自 `87b1e0f` 起默认给 `go build` 加 `-ldflags=-s -w`：模拟器 fat 切片从
 101 MiB 降到 53.6 MiB，**两个切片都能直接提交进本仓库**（GitHub 单文件上限 100 MiB），
@@ -64,13 +65,13 @@ python3 sdk/verify-artifact.py sdk/AIMCore.xcframework --min-ios 16.0     # 官�
 `generate-project.sh --with-sdk` 的共同入口：`invalid` 时拒绝链接
 （链接一个平台不对的二进制，报错会出现在很远的地方，很难查）。
 
-最近一次在本仓库的校验结果：
+最近一次在本仓库的校验结果（`sha-6333ea`，由 macOS CI 的 `gate` job 执行；本地无 python3 时以 CI 结果为准）：
 
 ```
 [ios] ios-arm64_x86_64-simulator -> arm64/x86_64, platform=iOS Simulator, minos 16.0
 [ios] ios-arm64                  -> arm64,         platform=iOS,           minos 16.0
 RESULT: ok
-state=full  version=sha-8e3159
+state=full  version=sha-6333ea
 ```
 
 ## 升级 SDK
@@ -103,6 +104,7 @@ state=full  version=sha-8e3159
 
 - **内容**：一个只 `#include "aim_unified.h"` 的空编译单元，不定义任何符号、不影响链接语义
   （实现仍然全部来自 `AIMCore.xcframework`）。
-- **校验**：已写入 `SHA256SUMS`，`python3 -c` 或 `sha256sum -c` 均通过。
+- **校验**：上游 `SHA256SUMS` 只覆盖官方产物，不包含本补丁文件；升级换包时需从旧包复制
+  `Sources/CAIM/shim.c`（内容未变，sha256 `f98e81558a8de302f675d2d85ab05c2bfd0597e30a0e592a6ee09d47703cde70`）。
 - **后续**：上行到 `aim-sdk-core` 的发布脚本（生成 `Sources/CAIM` 时一并写出该空 TU），
   上游发新包后本补丁可删除。

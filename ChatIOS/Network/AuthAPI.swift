@@ -29,33 +29,9 @@ struct AuthAPI {
         return Self.tokens(from: data)
     }
 
-    func devices(server: ServerConfig, accessToken: String) async throws -> [AimDevice] {
-        guard let url = server.endpoint("/auth/devices") else { throw AimError.state("服务器地址无效") }
-        let response = try await http.send(url: url, method: "GET", bearer: accessToken)
-        let list = (response.json?["data"] as? [String: Any])?["devices"] as? [[String: Any]] ?? []
-        return list.map { obj in
-            AimDevice(
-                deviceID: obj["device_id"] as? String ?? "",
-                deviceType: obj["device_type"] as? String ?? "",
-                deviceName: obj["device_name"] as? String ?? "",
-                platform: obj["platform"] as? String ?? "",
-                lastActiveAt: obj["last_active_at"] as? String ?? "",
-                status: obj["status"] as? String ?? "",
-                isCurrent: obj["is_current"] as? Bool ?? false,
-                lastLoginAt: obj["last_login_at"] as? String ?? "",
-                firstLoginAt: obj["first_login_at"] as? String ?? "",
-                osVersion: obj["os_version"] as? String ?? "",
-                appVersion: obj["app_version"] as? String ?? ""
-            )
-        }
-    }
-
-    func revokeDevice(server: ServerConfig, accessToken: String, deviceID: String) async throws {
-        guard let url = server.endpoint("/auth/devices/\(deviceID)/revoke") else {
-            throw AimError.state("服务器地址无效")
-        }
-        _ = try await http.data(url: url, body: [:], bearer: accessToken)
-    }
+    // 设备列表 / 剔除设备 / 下线全部设备 / 扫码校验与确认
+    // 已经下沉到 SDK（`auth.devices` 等），端上不再直连 `/auth/*`，避免两端各写一份请求与错误码处理。
+    // 本文件只保留「还没有 AIM Token 之前」的凭据流程（exchange / refresh）与头像上传。
 
     /// 上传头像（`/object/avatar_upload`）：服务端把对象写成 `group_name=avatar` 并永久保留。
     ///
@@ -77,38 +53,6 @@ struct AuthAPI {
             throw AimError.state("头像上传结果缺少 URL")
         }
         return objectURL
-    }
-
-    func logoutAll(server: ServerConfig, accessToken: String) async throws -> Int {
-        guard let url = server.endpoint("/auth/logout-all") else { throw AimError.state("服务器地址无效") }
-        let data = try await http.data(url: url, body: [:], bearer: accessToken)
-        return data["revoked_sessions"] as? Int ?? 0
-    }
-
-    func scanQr(server: ServerConfig, accessToken: String, qrContent: String) async throws -> QrLoginTarget {
-        guard let url = server.endpoint("/auth/qr/scan") else { throw AimError.state("服务器地址无效") }
-        let data = try await http.data(url: url,
-                                       body: ["qr_code": qrContent, "ticket": qrContent],
-                                       bearer: accessToken)
-        return QrLoginTarget(
-            qrLoginID: data["qr_login_id"] as? String ?? "",
-            status: data["status"] as? String ?? "",
-            deviceType: data["device_type"] as? String ?? "",
-            deviceName: data["device_name"] as? String ?? "",
-            platform: data["platform"] as? String ?? "",
-            osVersion: data["os_version"] as? String ?? "",
-            appVersion: data["app_version"] as? String ?? "",
-            requestedAt: data["created_at"] as? String ?? "",
-            expiresIn: (data["expires_in"] as? NSNumber)?.int64Value ?? 0
-        )
-    }
-
-    func confirmQr(server: ServerConfig, accessToken: String, qrLoginID: String, approve: Bool) async throws -> String {
-        guard let url = server.endpoint("/auth/qr/confirm") else { throw AimError.state("服务器地址无效") }
-        let data = try await http.data(url: url,
-                                       body: ["qr_login_id": qrLoginID, "action": approve ? "approve" : "reject"],
-                                       bearer: accessToken)
-        return data["status"] as? String ?? ""
     }
 
     static func tokens(from data: [String: Any]) -> AimTokens {

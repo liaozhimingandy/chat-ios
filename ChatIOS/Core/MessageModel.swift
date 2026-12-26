@@ -269,6 +269,30 @@ struct AimDevice: Identifiable, Equatable, Sendable {
     }
 }
 
+/// 设备登录事件（SDK `auth.deviceEvents`）：用于两端会话状态对不齐时的补偿查询。
+struct AimDeviceEvent: Identifiable, Equatable, Sendable {
+    var eventID: String
+    var action: String
+    var deviceID: String
+    var deviceType: String = ""
+    var deviceName: String = ""
+    var platform: String = ""
+    var timestamp: Int64 = 0
+
+    var id: String { eventID }
+}
+
+/// 多端同步设置文档（SDK `auth.getSettings` / `auth.saveSettings`）。
+struct AimUserSettingsDoc: Equatable, Sendable {
+    var version: Int = 0
+    var updatedAt: Int64 = 0
+    var values: [String: Any] = [:]
+
+    static func == (lhs: AimUserSettingsDoc, rhs: AimUserSettingsDoc) -> Bool {
+        lhs.version == rhs.version && lhs.updatedAt == rhs.updatedAt
+    }
+}
+
 struct QrLoginTarget: Equatable, Sendable {
     var qrLoginID: String = ""
     var status: String = ""

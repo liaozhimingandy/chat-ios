@@ -209,6 +209,125 @@ final class AIMSDKBackend: AIMBackend, @unchecked Sendable {
         )
     }
 
+    // MARK: - 账户中心（SDK auth.* / /auth 设备、设置、扫码）
+
+    /// 当前账号登录过的设备。协议字段是 snake_case，这里翻译成 App 的 `AimDevice`。
+    func devices() async throws -> [AimDevice] {
+        let obj = try await callObject("auth.devices")
+        let raw = (obj["devices"] as? [Any]) ?? []
+        return raw.compactMap { element -> AimDevice? in
+            guard let d = element as? [String: Any],
+                  let deviceID = (d["device_id"] as? String) ?? (d["deviceID"] as? String),
+                  !deviceID.isEmpty else { return nil }
+            return AimDevice(
+                deviceID: deviceID,
+                deviceType: d["device_type"] as? String ?? "",
+                deviceName: d["device_name"] as? String ?? "",
+                platform: d["platform"] as? String ?? "",
+                lastActiveAt: d["last_active_at"] as? String ?? "",
+                status: d["status"] as? String ?? "",
+                isCurrent: d["is_current"] as? Bool ?? false,
+                lastLoginAt: d["last_login_at"] as? String ?? "",
+                firstLoginAt: d["first_login_at"] as? String ?? "",
+                osVersion: d["os_version"] as? String ?? "",
+                appVersion: d["app_version"] as? String ?? ""
+            )
+        }
+    }
+
+    /// 设备登录事件的补偿查询；`sinceMs` 为 0 表示不设下界。
+    func deviceEvents(sinceMs: Int64) async throws -> [AimDeviceEvent] {
+        let obj = try await callObject("auth.deviceEvents", ["sinceMs": sinceMs])
+        let raw = (obj["events"] as? [Any]) ?? []
+        return raw.compactMap { element -> AimDeviceEvent? in
+            guard let d = element as? [String: Any],
+                  let eventID = (d["eventID"] as? String) ?? (d["event_id"] as? String) else { return nil }
+            return AimDeviceEvent(
+                eventID: eventID,
+                action: d["action"] as? String ?? "",
+                deviceID: (d["device_id"] as? String) ?? "",
+                deviceType: d["device_type"] as? String ?? "",
+                deviceName: d["device_name"] as? String ?? "",
+                platform: d["platform"] as? String ?? "",
+                timestamp: (d["timestamp"] as? NSNumber)?.int64Value ?? 0
+            )
+        }
+    }
+
+    /// 剔除指定设备：该设备会话与 Token 立即失效。
+    func revokeDevice(_ deviceID: String) async throws {
+        try await callOK("auth.revokeDevice", ["deviceID": deviceID])
+    }
+
+    /// 下线除本机外的其它设备，返回被撤销的设备数。
+    func revokeOtherDevices() async throws -> Int {
+        let obj = try await callObject("auth.revokeOtherDevices")
+        return (obj["revokedDevices"] as? NSNumber)?.intValue
+            ?? (obj["revoked_devices"] as? NSNumber)?.intValue ?? 0
+    }
+
+    /// 撤销当前账号全部设备的会话（含本机），返回被撤销的会话数。
+    func logoutAllDevices() async throws -> Int {
+        let obj = try await callObject("auth.logoutAll")
+        return (obj["revokedSessions"] as? NSNumber)?.intValue
+            ?? (obj["revoked_sessions"] as? NSNumber)?.intValue ?? 0
+    }
+
+    /// 读取多端同步设置；从未写入过时 `values` 为空。
+    func userSettings() async throws -> AimUserSettingsDoc {
+        let obj = try await callObject("auth.getSettings")
+        return AimUserSettingsDoc(
+            version: (obj["version"] as? NSNumber)?.intValue ?? 0,
+            updatedAt: (obj["updated_at"] as? NSNumber)?.int64Value ?? 0,
+            values: (obj["values"] as? [String: Any]) ?? [:]
+        )
+    }
+
+    /// 上传多端同步设置，返回服务端文档（含统一 updated_at）。
+    func saveUserSettings(_ values: [String: Any]) async throws -> AimUserSettingsDoc {
+        guard !values.isEmpty else { throw AimError(kind: .sdk, message: "没有可同步的设置项") }
+        let obj = try await callObject("auth.saveSettings", ["values": values])
+        return AimUserSettingsDoc(
+            version: (obj["version"] as? NSNumber)?.intValue ?? 0,
+            updatedAt: (obj["updated_at"] as? NSNumber)?.int64Value ?? 0,
+            values: (obj["values"] as? [String: Any]) ?? [:]
+        )
+    }
+
+    /// 扫码：校验二维码票据，返回待授权的目标设备信息（不自动登录）。
+    func scanQrLogin(ticket: String) async throws -> QrLoginTarget {
+        let obj = try await callObject("auth.qrScan", ["ticket": ticket, "qrCode": ticket])
+        let expiresAt = obj["expires_at"] as? String ?? ""
+        return QrLoginTarget(
+            qrLoginID: obj["qr_login_id"] as? String ?? "",
+            status: obj["status"] as? String ?? "",
+            deviceType: obj["device_type"] as? String ?? "",
+            deviceName: obj["device_name"] as? String ?? "",
+            platform: obj["platform"] as? String ?? "",
+            requestedAt: obj["created_at"] as? String ?? "",
+            expiresIn: Self.secondsUntil(expiresAt)
+        )
+    }
+
+    /// 确认或拒绝一次扫码登录，返回服务端最新状态。
+    func confirmQrLogin(qrLoginID: String, approve: Bool) async throws -> String {
+        let obj = try await callObject("auth.qrConfirm", ["qrLoginID": qrLoginID, "approve": approve])
+        return obj["status"] as? String ?? ""
+    }
+
+    /// 服务端只给绝对时间 `expires_at`（不返回 expires_in），按剩余秒数换算。
+    private static func secondsUntil(_ iso: String) -> Int64 {
+        guard !iso.isEmpty else { return 0 }
+        let formatter = ISO8601DateFormatter()
+        formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        let date = formatter.date(from: iso) ?? {
+            let plain = ISO8601DateFormatter()
+            return plain.date(from: iso)
+        }()
+        guard let date else { return 0 }
+        return max(0, Int64(date.timeIntervalSinceNow.rounded()))
+    }
+
     // MARK: - 用户
 
     func usersInfo(ids: [String]) async throws -> [AimUser] {

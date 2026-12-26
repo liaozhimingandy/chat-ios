@@ -48,6 +48,20 @@ protocol AIMBackend: AnyObject, Sendable {
     func clearConversation(conversationID: String) async throws
     func uploadFile(path: String, name: String, contentType: String) async throws -> UploadedMedia
 
+    // 账户中心（SDK `auth.*`：/auth 设备、多端设置、扫码授权）
+    //
+    // 与「换取 Token」分开：exchange/refresh 发生在还没有 AIM Token 的时候，仍由端上引导流程负责；
+    // 已经登录之后的设备管理、设置同步、扫码登录确认一律走 SDK，端上不再自己拼 /auth 请求。
+    func devices() async throws -> [AimDevice]
+    func deviceEvents(sinceMs: Int64) async throws -> [AimDeviceEvent]
+    func revokeDevice(_ deviceID: String) async throws
+    func revokeOtherDevices() async throws -> Int
+    func logoutAllDevices() async throws -> Int
+    func userSettings() async throws -> AimUserSettingsDoc
+    func saveUserSettings(_ values: [String: Any]) async throws -> AimUserSettingsDoc
+    func scanQrLogin(ticket: String) async throws -> QrLoginTarget
+    func confirmQrLogin(qrLoginID: String, approve: Bool) async throws -> String
+
     // 用户
     func usersInfo(ids: [String]) async throws -> [AimUser]
     func updateSelfInfo(nickname: String, faceURL: String) async throws

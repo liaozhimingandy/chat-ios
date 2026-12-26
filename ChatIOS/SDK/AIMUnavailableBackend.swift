@@ -46,6 +46,17 @@ final class AIMUnavailableBackend: AIMBackend, @unchecked Sendable {
     func clearConversation(conversationID: String) async throws { throw fail("清空会话") }
     func uploadFile(path: String, name: String, contentType: String) async throws -> UploadedMedia { throw fail("文件上传") }
 
+    // 账户中心（未链接 SDK 时明确报不支持，不返回假设备/假二维码）
+    func devices() async throws -> [AimDevice] { throw fail("设备列表") }
+    func deviceEvents(sinceMs: Int64) async throws -> [AimDeviceEvent] { throw fail("设备事件") }
+    func revokeDevice(_ deviceID: String) async throws { throw fail("剔除设备") }
+    func revokeOtherDevices() async throws -> Int { throw fail("下线其它设备") }
+    func logoutAllDevices() async throws -> Int { throw fail("下线全部设备") }
+    func userSettings() async throws -> AimUserSettingsDoc { throw fail("设置同步") }
+    func saveUserSettings(_ values: [String: Any]) async throws -> AimUserSettingsDoc { throw fail("设置上传") }
+    func scanQrLogin(ticket: String) async throws -> QrLoginTarget { throw fail("扫码登录") }
+    func confirmQrLogin(qrLoginID: String, approve: Bool) async throws -> String { throw fail("扫码确认") }
+
     func usersInfo(ids: [String]) async throws -> [AimUser] { throw fail("用户资料") }
     func myUserName() async throws -> SDKUserNameState { throw fail("用户名查询") }
     func setUserName(_ userName: String) async throws -> SDKUserNameState { throw fail("用户名设置") }

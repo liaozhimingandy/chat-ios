@@ -48,6 +48,8 @@ public final class AIMClient: @unchecked Sendable {
     public let group: GroupNamespace
     public let user: UserNamespace
     public let media: MediaNamespace
+    /// 纯函数命名空间（Token 解析 / 服务地址自愈）。
+    public let util: UtilNamespace
     public let qr: QRNamespace
 
     private let lock = NSLock()
@@ -65,6 +67,7 @@ public final class AIMClient: @unchecked Sendable {
         self.user = UserNamespace(core: core)
         self.media = MediaNamespace(core: core)
         self.qr = QRNamespace(core: core)
+        self.util = UtilNamespace(core: core)
     }
 
     // MARK: 生命周期
@@ -170,7 +173,166 @@ public struct AuthNamespace: Sendable {
         struct R: Decodable { let ok: Bool }
         let _: R = try await core.call("auth.setToken", args: ["token": token, "expiresAt": expiresAt], as: R.self)
     }
+
+    /// 当前账号登录过的设备（含 isCurrent 标记）。
+    public func devices() async throws -> [AIMDeviceInfo] {
+        let data = try await core.callRaw("auth.devices")
+        return try AIMDevicePage.decode(data).devices
+    }
+
+    /// 设备登录事件的补偿查询；sinceMs 为 0 表示不设下界。
+    public func deviceEvents(sinceMs: Int64 = 0) async throws -> AIMDeviceEventsPage {
+        let data = try await core.callRaw("auth.deviceEvents", args: ["sinceMs": sinceMs])
+        return try AIMDeviceEventsPage.decode(data)
+    }
+
+    /// 剔除指定设备，该设备会话与 Token 立即失效。
+    public func revokeDevice(deviceID: String) async throws {
+        let _ = try await core.callRaw("auth.revokeDevice", args: ["deviceID": deviceID])
+    }
+
+    /// 下线除当前设备外的其它设备，返回被撤销的设备数。
+    public func revokeOtherDevices() async throws -> Int {
+        let data = try await core.callRaw("auth.revokeOtherDevices")
+        return try AIMRevokedCount.decode(data).revokedDevices
+    }
+
+    /// 撤销当前账号全部设备（含本机）。
+    public func logoutAll() async throws -> Int {
+        let data = try await core.callRaw("auth.logoutAll")
+        return try AIMRevokedSessions.decode(data).revokedSessions
+    }
+
+    /// 读取多端同步设置。
+    public func settings() async throws -> AIMUserSettings {
+        let data = try await core.callRaw("auth.getSettings")
+        return try AIMUserSettings.decode(data)
+    }
+
+    /// 上传多端同步设置，返回服务端文档（含统一 updated_at）。
+    public func saveSettings(_ values: [String: Any]) async throws -> AIMUserSettings {
+        let data = try await core.callRaw("auth.saveSettings", args: ["values": values])
+        return try AIMUserSettings.decode(data)
+    }
+
+    /// 扫码：校验二维码票据，返回待授权设备信息（不自动登录）。
+    public func qrScan(ticket: String) async throws -> AIMQRScanResult {
+        let data = try await core.callRaw("auth.qrScan", args: ["ticket": ticket, "qrCode": ticket])
+        return try AIMQRScanResult.decode(data)
+    }
+
+    /// 确认或拒绝扫码登录，返回服务端最新状态。
+    public func qrConfirm(qrLoginID: String, approve: Bool) async throws -> String {
+        let data = try await core.callRaw("auth.qrConfirm", args: ["qrLoginID": qrLoginID, "approve": approve])
+        return try AIMQRStatus.decode(data).status
+    }
 }
+
+public struct AIMDeviceInfo: Decodable, Sendable, Identifiable {
+    public let deviceID: String
+    public let deviceType: String
+    public let deviceName: String
+    public let platform: String
+    public let osVersion: String
+    public let appVersion: String
+    public let status: String
+    public let isCurrent: Bool
+    public let firstLoginAt: String
+    public let lastLoginAt: String
+    public let lastActiveAt: String
+    public var id: String { deviceID }
+
+    enum CodingKeys: String, CodingKey {
+        case deviceID = "device_id", deviceType = "device_type", deviceName = "device_name"
+        case platform, status
+        case osVersion = "os_version", appVersion = "app_version"
+        case isCurrent = "is_current"
+        case firstLoginAt = "first_login_at", lastLoginAt = "last_login_at", lastActiveAt = "last_active_at"
+    }
+}
+
+struct AIMDevicePage: Decodable {
+    let devices: [AIMDeviceInfo]
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        devices = try c.decodeIfPresent([AIMDeviceInfo].self, forKey: .devices) ?? []
+    }
+    enum CodingKeys: String, CodingKey { case devices }
+}
+
+public struct AIMDeviceEvent: Decodable, Sendable, Identifiable {
+    public let eventID: String
+    public let action: String
+    public let deviceID: String
+    public let deviceType: String
+    public let deviceName: String
+    public let platform: String
+    public let osVersion: String
+    public let appVersion: String
+    public let timestamp: Int64
+    public var id: String { eventID }
+}
+
+public struct AIMDeviceEventsPage: Decodable, Sendable {
+    public let events: [AIMDeviceEvent]
+    public let serverTime: Int64
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        events = try c.decodeIfPresent([AIMDeviceEvent].self, forKey: .events) ?? []
+        serverTime = try c.decodeIfPresent(Int64.self, forKey: .serverTime) ?? 0
+    }
+    enum CodingKeys: String, CodingKey { case events, serverTime = "server_time" }
+}
+
+struct AIMRevokedCount: Decodable { let revokedDevices: Int
+    enum CodingKeys: String, CodingKey { case revokedDevices = "revokedDevices" }
+}
+struct AIMRevokedSessions: Decodable { let revokedSessions: Int
+    enum CodingKeys: String, CodingKey { case revokedSessions = "revokedSessions" }
+}
+
+public struct AIMUserSettings: Sendable {
+    public let version: Int
+    public let updatedAt: Int64
+    public let values: [String: Any]
+
+    static func decode(_ data: Data) throws -> AIMUserSettings {
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        return AIMUserSettings(
+            version: obj["version"] as? Int ?? 0,
+            updatedAt: obj["updated_at"] as? Int64 ?? 0,
+            values: obj["values"] as? [String: Any] ?? [:]
+        )
+    }
+}
+
+public struct AIMQRScanResult: Sendable {
+    public let qrLoginID: String
+    public let status: String
+    public let deviceType: String
+    public let deviceName: String
+    public let platform: String
+    public let ip: String
+    public let createdAt: String
+    public let expiresAt: String
+
+    static func decode(_ data: Data) throws -> AIMQRScanResult {
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        return AIMQRScanResult(
+            qrLoginID: obj["qr_login_id"] as? String ?? "",
+            status: obj["status"] as? String ?? "",
+            deviceType: obj["device_type"] as? String ?? "",
+            deviceName: obj["device_name"] as? String ?? "",
+            platform: obj["platform"] as? String ?? "",
+            ip: obj["ip"] as? String ?? "",
+            createdAt: obj["created_at"] as? String ?? "",
+            expiresAt: obj["expires_at"] as? String ?? ""
+        )
+    }
+}
+
+struct AIMQRStatus: Decodable { let status: String }
 
 public struct IMNamespace: Sendable {
     let core: AIMCore
@@ -188,6 +350,32 @@ public struct IMNamespace: Sendable {
         )
     }
 
+    /// 为消息添加回应；返回该消息最新的汇总（幂等由服务端保证）。
+    public func addReaction(conversationID: String, messageID: String, emoji: String) async throws -> AIMReactionResult {
+        let data = try await core.callRaw(
+            "im.addReaction",
+            args: ["conversationID": conversationID, "messageID": messageID, "emoji": emoji]
+        )
+        return try AIMReactionResult.decode(data)
+    }
+
+    /// 取消回应。
+    public func removeReaction(conversationID: String, messageID: String, emoji: String) async throws -> AIMReactionResult {
+        let data = try await core.callRaw(
+            "im.removeReaction",
+            args: ["conversationID": conversationID, "messageID": messageID, "emoji": emoji]
+        )
+        return try AIMReactionResult.decode(data)
+    }
+
+    /// 批量拉取回应汇总：一次最多 100 条消息。
+    public func listReactions(conversationID: String, messageIDs: [String] = []) async throws -> [AIMReactionEntry] {
+        var args: [String: Any] = ["conversationID": conversationID]
+        if !messageIDs.isEmpty { args["messageIDs"] = messageIDs }
+        let data = try await core.callRaw("im.reactionList", args: args)
+        return try AIMReactionPage.decode(data).items
+    }
+
     public func conversations() async throws -> [AIMConversation] {
         try await core.call("im.conversations", as: [AIMConversation].self)
     }
@@ -202,6 +390,31 @@ public struct IMNamespace: Sendable {
 
     /// QR / Invite 子 API；同时可通过 `client.qr` 或 `client.im.qr` 访问。
     public var qr: QRNamespace { QRNamespace(core: core) }
+
+    /// 本地消息检索（会话内或全局）。args 为 SearchLocalMessagesParams：
+    /// conversationID（留空=全局）、keywordList、messageTypeList、pageIndex、count 等。
+    /// 检索实现只在 SDK 内（本地 SQLite），端上不要再自己扫消息表。
+    public func searchMessages(_ args: [String: Any]) async throws -> AIMSearchPage {
+        let data = try await core.callRaw("im.searchMessages", args: args)
+        return try AIMSearchPage.decode(data)
+    }
+
+    /// 按会话名检索本地会话。
+    public func searchConversations(keyword: String) async throws -> [AIMSearchConversation] {
+        try await core.call("im.searchConversations", args: ["keyword": keyword], as: [AIMSearchConversation].self)
+    }
+
+    /// 按 SDK 统一口径聚合的未读统计。
+    public func unreadSummary() async throws -> AIMUnreadSummary {
+        try await core.call("im.unreadSummary", as: AIMUnreadSummary.self)
+    }
+
+    /// 提醒策略判定：会话接收选项 / @ 类型 / 前台会话 / 免打扰时段交给 SDK，
+    /// 返回是否弹通知、是否响铃、角标形态（number/dot/none）。
+    public func notificationPolicy(_ args: [String: Any]) async throws -> AIMNotificationDecision {
+        let data = try await core.callRaw("im.notificationPolicy", args: args)
+        return try AIMNotificationDecision.decode(data)
+    }
 
     /// 调用旧注册表里的同步方法；argsJSON 是 JSON 数组字符串（旧 SDK 约定）。
     public func invoke(_ method: String, argsJSON: String = "[]") async throws -> Data {
@@ -412,5 +625,189 @@ public struct GroupNamespace: Sendable {
 
     private func simple(_ method: String, _ callID: String) async throws -> AIMGroupCall {
         try await core.call(method, args: ["callID": callID], as: AIMGroupCall.self)
+    }
+}
+
+/// 端上各写一遍、规则又必须跨端一致的纯函数：Token 声明解析与服务地址自愈。
+/// 对应 Go 侧 bindings/unified/util.go。
+public struct UtilNamespace: Sendable {
+    let core: AIMCore
+
+    /// 解析 Access Token 声明（不验签）：userID / platformID / expiresAtMS / expiresInSeconds。
+    public func parseToken(_ token: String, nowMS: Int64 = 0) async throws -> AIMTokenClaims {
+        try await core.call("util.parseToken", args: ["token": token, "nowMS": nowMS], as: AIMTokenClaims.self)
+    }
+
+    /// 服务地址自愈判定：可达性由端上 TCP 探测后传入，
+    /// 什么算官方域名、哪些内部端口不许直连由 SDK 统一判定。
+    public func healEndpoint(
+        current: String,
+        official: String,
+        currentReachable: Bool,
+        officialReachable: Bool
+    ) async throws -> AIMHealResult {
+        try await core.call(
+            "util.healEndpoint",
+            args: [
+                "current": current,
+                "official": official,
+                "currentReachable": currentReachable,
+                "officialReachable": officialReachable,
+            ],
+            as: AIMHealResult.self
+        )
+    }
+}
+
+public struct AIMTokenClaims: Decodable, Sendable {
+    public let valid: Bool
+    public let userID: String
+    public let platformID: Int
+    public let expiresAtMS: Int64
+    public let expiresInSeconds: Int64
+    public let issuedAtMS: Int64
+    public let error: String?
+}
+
+public struct AIMHealResult: Decodable, Sendable {
+    public let url: String
+    public let changed: Bool
+    public let action: String
+    public let reason: String
+}
+
+public struct AIMSearchMessage: Decodable, Sendable {
+    public let clientMsgID: String
+    public let conversationID: String
+    public let sendID: String
+    public let senderNickname: String
+    public let contentType: Int32
+    public let content: String
+    public let sendTime: Int64
+}
+
+public struct AIMSearchBucket: Decodable, Sendable {
+    public let conversationID: String
+    public let conversationType: Int32
+    public let showName: String
+    public let messageCount: Int
+    public let messageList: [AIMSearchMessage]
+}
+
+public struct AIMSearchPage: Decodable, Sendable {
+    public let totalCount: Int
+    public let searchResultItems: [AIMSearchBucket]
+
+    static func decode(_ data: Data) throws -> AIMSearchPage {
+        let decoder = JSONDecoder()
+        if let page = try? decoder.decode(AIMSearchPage.self, from: data) {
+            return page
+        }
+        // 容忍服务端/旧版本缺字段：以空结果兜底，避免把"没搜到"当成错误。
+        return AIMSearchPage(totalCount: 0, searchResultItems: [])
+    }
+}
+
+public struct AIMSearchConversation: Decodable, Sendable {
+    public let conversationID: String
+    public let showName: String?
+    public let unreadCount: Int32?
+    public let isPinned: Bool?
+}
+
+public struct AIMUnreadConversation: Decodable, Sendable {
+    public let conversationID: String
+    public let unread: Int32
+    public let recvMsgOpt: Int32
+    public let isPinned: Bool
+    public let groupAtType: Int32
+}
+
+public struct AIMUnreadSummary: Decodable, Sendable {
+    public let total: Int32
+    public let mutedTotal: Int32
+    public let remindTotal: Int32
+    public let atMeTotal: Int32
+    public let conversations: [AIMUnreadConversation]
+}
+
+public struct AIMNotificationDecision: Decodable, Sendable {
+    public let notify: Bool
+    public let sound: Bool
+    public let vibrate: Bool
+    public let badgeMode: String
+    public let reason: String
+
+    static func decode(_ data: Data) throws -> AIMNotificationDecision {
+        try JSONDecoder().decode(AIMNotificationDecision.self, from: data)
+    }
+}
+
+/// 单个 emoji 的回应聚合。
+public struct AIMReactionSummary: Sendable, Hashable {
+    public let emoji: String
+    public let count: Int
+    public let userIDs: [String]
+
+    public init(emoji: String, count: Int, userIDs: [String]) {
+        self.emoji = emoji
+        self.count = count
+        self.userIDs = userIDs
+    }
+
+    static func decode(_ raw: Any?) -> [AIMReactionSummary] {
+        guard let list = raw as? [[String: Any]] else { return [] }
+        return list.map {
+            AIMReactionSummary(
+                emoji: $0["emoji"] as? String ?? "",
+                count: $0["count"] as? Int ?? 0,
+                userIDs: $0["userIDs"] as? [String] ?? []
+            )
+        }
+    }
+}
+
+/// add / remove 的返回：该消息最新的完整汇总。
+public struct AIMReactionResult: Sendable, Hashable {
+    public let messageID: String
+    public let reactions: [AIMReactionSummary]
+
+    public init(messageID: String, reactions: [AIMReactionSummary]) {
+        self.messageID = messageID
+        self.reactions = reactions
+    }
+
+    static func decode(_ data: Data) throws -> AIMReactionResult {
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        return AIMReactionResult(
+            messageID: obj["messageID"] as? String ?? "",
+            reactions: AIMReactionSummary.decode(obj["reactions"])
+        )
+    }
+}
+
+/// 批量查询里单条消息的汇总。
+public struct AIMReactionEntry: Sendable, Hashable {
+    public let messageID: String
+    public let reactions: [AIMReactionSummary]
+
+    public init(messageID: String, reactions: [AIMReactionSummary]) {
+        self.messageID = messageID
+        self.reactions = reactions
+    }
+}
+
+struct AIMReactionPage {
+    let items: [AIMReactionEntry]
+
+    static func decode(_ data: Data) throws -> AIMReactionPage {
+        let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any] ?? [:]
+        let raw = obj["items"] as? [[String: Any]] ?? []
+        return AIMReactionPage(items: raw.map {
+            AIMReactionEntry(
+                messageID: $0["messageID"] as? String ?? "",
+                reactions: AIMReactionSummary.decode($0["reactions"])
+            )
+        })
     }
 }
