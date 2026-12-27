@@ -98,7 +98,9 @@ public final class AIMClient: @unchecked Sendable {
         if closed { lock.unlock(); return }
         closed = true
         lock.unlock()
-        mediaEngine?.deactivateAudioSession()
+        // 关闭前必须显式断开 LiveKit 房间：Core 关闭后不会再发 disconnect 命令，
+        // 只置 nil 会留下已连接的房间与未释放的采集轨道（shutdown 内部同时释放音频会话）。
+        await mediaEngine?.shutdown()
         try? await core.callRaw("client.close")
         try? core.close()
         mediaEngine = nil

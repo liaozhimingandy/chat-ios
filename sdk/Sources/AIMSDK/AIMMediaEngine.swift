@@ -108,6 +108,17 @@ public final class AIMMediaEngine: NSObject, @unchecked Sendable {
         deactivateAudioSession()
     }
 
+    /// 关闭引擎：先真正断开 LiveKit 房间并解除代理，再释放音频会话。
+    ///
+    /// 退出登录、切换账号或关闭客户端时，Core 侧不保证再下发一次 disconnect 命令；
+    /// 只把引用置 nil 会让 Room、音视频轨道和麦克风采集残留（通话结束后仍在采集）。
+    func shutdown() async {
+        #if canImport(LiveKit)
+        if lkRoom != nil { await disconnect() }
+        #endif
+        deactivateAudioSession()
+    }
+
     private func setMicrophone(_ enabled: Bool) async throws {
         #if canImport(LiveKit)
         guard let room = lkRoom else { throw notConnected() }

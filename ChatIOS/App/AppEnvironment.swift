@@ -102,6 +102,8 @@ final class AppEnvironment: ObservableObject {
     private func didSignOut() {
         eventTask?.cancel()
         eventTask = nil
+        badgeTask?.cancel()
+        badgeTask = nil
         unreadMessages = 0
         pendingFriendRequests = 0
         callManager.reset()
