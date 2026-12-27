@@ -51,15 +51,11 @@ struct MeView: View {
                 }
 
                 Section {
+                    // 「表情管理」收在表情市场内（导航栏入口），这里只保留一个入口。
                     NavigationLink {
                         StickerMarketView()
                     } label: {
                         SettingsRow(title: "表情市场", icon: "face.smiling.inverse", iconTint: .yellow)
-                    }
-                    NavigationLink {
-                        StickerManageView()
-                    } label: {
-                        SettingsRow(title: "表情管理", icon: "square.grid.2x2.fill", iconTint: .mint)
                     }
                 }
 
