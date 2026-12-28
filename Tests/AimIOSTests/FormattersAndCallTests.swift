@@ -62,4 +62,61 @@ final class FormattersAndCallTests: XCTestCase {
         XCTAssertEqual(GroupMember(groupID: "g", userID: "a", roleLevel: 60).roleLabel, "管理员")
         XCTAssertEqual(GroupMember(groupID: "g", userID: "a", roleLevel: 20).roleLabel, "成员")
     }
+
+    func testCallRingbackOnlyPlaysForWaitingOutgoingCall() {
+        func play(
+            outgoing: Bool = true,
+            phaseIsOutgoing: Bool = true,
+            connected: Bool = false,
+            callID: String = "call-1",
+            notifications: Bool = true,
+            ringtone: Bool = true,
+            volume: Float = 0.5
+        ) -> Bool {
+            CallRingbackPolicy.shouldPlay(
+                outgoing: outgoing,
+                phaseIsOutgoing: phaseIsOutgoing,
+                connected: connected,
+                callID: callID,
+                notificationsEnabled: notifications,
+                ringtoneEnabled: ringtone,
+                outputVolume: volume
+            )
+        }
+
+        XCTAssertTrue(play())
+        XCTAssertFalse(play(outgoing: false))
+        XCTAssertFalse(play(phaseIsOutgoing: false))
+        XCTAssertFalse(play(connected: true))
+        XCTAssertFalse(play(callID: ""))
+        XCTAssertFalse(play(notifications: false))
+        XCTAssertFalse(play(ringtone: false))
+        XCTAssertFalse(play(volume: 0))
+    }
+
+    func testGroupCallSnapshotDecodesStartedAtForCallerAnswerDetection() throws {
+        let json = """
+        {
+          "callID": "call-group",
+          "groupID": "g1",
+          "roomName": "room-1",
+          "callType": 1,
+          "initiatorID": "u1",
+          "businessState": 1,
+          "businessStateName": "active",
+          "maxParticipants": 9,
+          "occupiedParticipants": 1,
+          "startedAt": 1798464494143,
+          "selfState": 1,
+          "selfStateName": "joined",
+          "mediaState": "",
+          "localAudioEnabled": true,
+          "localVideoEnabled": false,
+          "participants": []
+        }
+        """
+        let snapshot = try JSONDecoder().decode(GroupCallSnapshot.self, from: Data(json.utf8))
+        XCTAssertEqual(snapshot.startedAt, 1798464494143)
+        XCTAssertEqual(snapshot.businessState, 1)
+    }
 }

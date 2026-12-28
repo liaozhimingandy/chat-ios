@@ -1,5 +1,6 @@
 import AVFoundation
 import CallKit
+import Combine
 import Foundation
 import PushKit
 import UIKit
@@ -80,6 +81,8 @@ final class CallManager: NSObject, ObservableObject {
     private let history: CallHistoryStore
     private let callKit = CallKitController()
     private let pushKit = PushKitController()
+    private let ringbackPlayer = CallRingbackPlayer()
+    private var cancellables = Set<AnyCancellable>()
 
     private var pollTask: Task<Void, Never>?
     private var tickTask: Task<Void, Never>?
@@ -107,6 +110,14 @@ final class CallManager: NSObject, ObservableObject {
         pushKit.onIncomingPush = { [weak self] payload in
             Task { await self?.handleVoIPPush(payload) }
         }
+
+        // 与 Android 一致：通知/来电铃声开关变化时立即同步主叫回铃音。
+        settings.$notificationsEnabled
+            .combineLatest(settings.$incomingCallRingtone)
+            .sink { [weak self] _, _ in
+                Task { @MainActor in self?.syncRingback() }
+            }
+            .store(in: &cancellables)
     }
 
     var isBusy: Bool { phase != .idle }
@@ -133,6 +144,7 @@ final class CallManager: NSObject, ObservableObject {
     func reset() {
         pollTask?.cancel()
         tickTask?.cancel()
+        ringbackPlayer.stop()
         phase = .idle
         session = nil
         mediaState = ""
@@ -149,6 +161,7 @@ final class CallManager: NSObject, ObservableObject {
         }
         guard !peerID.isEmpty else { return }
         errorText = nil
+        ringbackPlayer.stop()
         phase = .outgoing
         session = CallSession(callID: "", peerID: peerID, peerName: peerName, video: video,
                               outgoing: true, startedAtMs: Self.nowMs())
@@ -158,6 +171,7 @@ final class CallManager: NSObject, ObservableObject {
             applySnapshot(snapshot, peerName: peerName)
             callKit.reportOutgoing(callID: snapshot.callID, handle: peerName.isEmpty ? peerID : peerName, video: video)
             beginPolling()
+            syncRingback()
         } catch {
             fail(error.asAimError)
         }
@@ -174,6 +188,7 @@ final class CallManager: NSObject, ObservableObject {
                 applySnapshot(call)
             }
             callKit.markAnswered(callID: current.callID)
+            syncRingback()
             activateAudioSession(video: current.video)
             phase = .connected
             beginPolling()
@@ -184,6 +199,7 @@ final class CallManager: NSObject, ObservableObject {
 
     func reject() async {
         guard let current = session else { return }
+        ringbackPlayer.stop()
         do {
             if current.isGroup {
                 _ = try await backend.leaveGroupCall(callID: current.callID, reason: "rejected")
@@ -203,6 +219,7 @@ final class CallManager: NSObject, ObservableObject {
             reset()
             return
         }
+        ringbackPlayer.stop()
         do {
             if current.isGroup {
                 _ = phase == .connected
@@ -232,6 +249,7 @@ final class CallManager: NSObject, ObservableObject {
             return
         }
         errorText = nil
+        ringbackPlayer.stop()
         phase = .outgoing
         session = CallSession(callID: "", groupID: groupID, groupName: groupName, video: video,
                               outgoing: true, startedAtMs: Self.nowMs())
@@ -240,6 +258,7 @@ final class CallManager: NSObject, ObservableObject {
             let snapshot = try await backend.startGroupCall(groupID: groupID, invite: invite, video: video)
             applyGroupSnapshot(snapshot)
             beginPolling()
+            syncRingback()
         } catch {
             fail(error.asAimError)
         }
@@ -319,6 +338,7 @@ final class CallManager: NSObject, ObservableObject {
                     current.stateName = "connected"
                     session = current
                     phase = .connected
+                    syncRingback()
                     activateAudioSession(video: current.video)
                 }
             } else if type.contains("ended") || type.contains("cancelled") || type.contains("rejected") {
@@ -415,6 +435,7 @@ final class CallManager: NSObject, ObservableObject {
         } else {
             phase = .incoming
         }
+        syncRingback()
     }
 
     private func applyGroupSnapshot(_ call: GroupCallSnapshot) {
@@ -428,18 +449,47 @@ final class CallManager: NSObject, ObservableObject {
         }
         micOn = call.localAudioEnabled
         cameraOn = call.localVideoEnabled
+        // 对齐 Android：群通话 businessState=active 不代表已有人接听；只有 startedAt > 0
+        // （首个其他成员真正加入）才结束主叫等待、停止回铃音并开始计时。
+        let accepted = call.startedAt > 0
         if call.isEnded {
             current.endedAtMs = Self.nowMs()
             phase = .ended
+        } else if current.outgoing {
+            if accepted {
+                if current.connectedAtMs == 0 { current.connectedAtMs = call.startedAt }
+                phase = .connected
+            } else {
+                current.connectedAtMs = 0
+                phase = .outgoing
+            }
         } else if call.selfStateName.lowercased().contains("joined") || call.mediaState == "connected" {
-            if current.connectedAtMs == 0 { current.connectedAtMs = Self.nowMs() }
+            if current.connectedAtMs == 0 { current.connectedAtMs = call.startedAt > 0 ? call.startedAt : Self.nowMs() }
             phase = .connected
-        } else if !current.outgoing {
-            phase = .incoming
         } else {
-            phase = current.connectedAtMs > 0 ? .connected : .outgoing
+            phase = .incoming
         }
         session = current
+        syncRingback()
+    }
+
+    /// 主叫回铃音：单聊/群聊发起后、对方真正接听前循环播放 `live.wav`。
+    /// 是否可听由设置与系统音量决定；iOS 静音开关由 soloAmbient 会话自动抑制。
+    private func syncRingback() {
+        guard let current = session,
+              CallRingbackPolicy.shouldPlay(
+                  outgoing: current.outgoing,
+                  phaseIsOutgoing: phase == .outgoing,
+                  connected: current.isConnected,
+                  callID: current.callID,
+                  notificationsEnabled: settings.notificationsEnabled,
+                  ringtoneEnabled: settings.incomingCallRingtone,
+                  outputVolume: AVAudioSession.sharedInstance().outputVolume
+              ) else {
+            ringbackPlayer.stop()
+            return
+        }
+        ringbackPlayer.start(callID: current.callID)
     }
 
     private func beginPolling() {
@@ -498,6 +548,7 @@ final class CallManager: NSObject, ObservableObject {
             session = current
         }
         phase = .ended
+        syncRingback()
         deactivateAudioSession()
     }
 
@@ -530,6 +581,7 @@ final class CallManager: NSObject, ObservableObject {
         }
         callKit.reportEnded(callID: session?.callID ?? "")
         phase = .ended
+        syncRingback()
         deactivateAudioSession()
     }
 

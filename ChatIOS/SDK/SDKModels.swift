@@ -201,6 +201,7 @@ struct GroupCallSnapshot: Decodable, Sendable, Equatable {
     let businessStateName: String
     let maxParticipants: Int
     let occupiedParticipants: Int
+    let startedAt: Int64
     let selfState: Int
     let selfStateName: String
     let mediaState: String
@@ -222,6 +223,7 @@ struct GroupCallSnapshot: Decodable, Sendable, Equatable {
         businessStateName = c.string("businessStateName", "business_state_name")
         maxParticipants = c.int("maxParticipants", "max_participants")
         occupiedParticipants = c.int("occupiedParticipants", "occupied_participants")
+        startedAt = c.int64("startedAt", "started_at", "startedTime", "started_time")
         selfState = c.int("selfState", "self_state")
         selfStateName = c.string("selfStateName", "self_state_name")
         mediaState = c.string("mediaState", "media_state")
