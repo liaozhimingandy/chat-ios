@@ -10,6 +10,8 @@ struct MessageRow: View {
     let onTapVideo: () -> Void
     let onTapVoice: () -> Void
     let onTapFile: () -> Void
+    /// 点击通话记录重新发起通话，参数为是否视频通话。
+    var onTapCallRecord: ((Bool) -> Void)? = nil
     var onMentionClick: ((MentionElem) -> Void)? = nil
     var stickerModel: ChatViewModel? = nil
 
@@ -94,13 +96,7 @@ struct MessageRow: View {
                 stickerBubble(url: body.url)
             }
         case .callRecord(_, let video, let status, _, let duration, _):
-            HStack(spacing: 6) {
-                Image(systemName: video ? "video.fill" : "phone.fill")
-                Text("\(video ? "视频" : "语音")通话 · \(Self.callStatusText(status)) \(duration > 0 ? Formatters.duration(duration) : "")")
-                    .font(.footnote)
-            }
-            .foregroundStyle(isMine ? Color.white : AimTheme.textPrimary)
-            .aimBubble(isMine: isMine, topPadding: 9, bottomPadding: 9)
+            callRecordBubble(video: video, status: status, duration: duration)
         case .text(let text):
             textBubble(text: text)
         case .atText(let text, let mentions, let quotedSender, let quotedText):
@@ -109,6 +105,28 @@ struct MessageRow: View {
             textBubble(text: label, secondary: true)
         case .unsupported(_, let text):
             textBubble(text: "暂不支持的消息：\(text)", secondary: true)
+        }
+    }
+
+
+    /// 通话记录气泡：整块可点击，按原通话类型重新发起语音/视频通话（参考微信）。
+    private func callRecordBubble(video: Bool, status: String, duration: Int) -> some View {
+        let label = HStack(spacing: 6) {
+            Image(systemName: video ? "video.fill" : "phone.fill")
+            Text("\(video ? "视频" : "语音")通话 · \(Self.callStatusText(status)) \(duration > 0 ? Formatters.duration(duration) : "")")
+                .font(.footnote)
+        }
+        .foregroundStyle(isMine ? Color.white : AimTheme.textPrimary)
+        .aimBubble(isMine: isMine, topPadding: 9, bottomPadding: 9)
+
+        return Group {
+            if let onTapCallRecord {
+                Button { onTapCallRecord(video) } label: { label }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(video ? "视频" : "语音")通话，点击重新发起\(video ? "视频" : "语音")通话")
+            } else {
+                label
+            }
         }
     }
 

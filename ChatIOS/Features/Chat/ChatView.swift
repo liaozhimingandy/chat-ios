@@ -236,6 +236,19 @@ struct ChatView: View {
                                     onTapVideo: { if model.isSelecting { model.toggleSelection(message) } else { videoURL = URL(string: videoURLString(of: message)) } },
                                     onTapVoice: { if model.isSelecting { model.toggleSelection(message) } else { playVoice(message) } },
                                     onTapFile: { if model.isSelecting { model.toggleSelection(message) } else { openFile(message) } },
+                                    onTapCallRecord: { video in
+                                        Task {
+                                            if model.target.isGroup {
+                                                await calls.startGroup(groupID: model.target.groupID,
+                                                                       groupName: model.title,
+                                                                       video: video)
+                                            } else if !model.target.peerID.isEmpty {
+                                                await calls.start(peerID: model.target.peerID,
+                                                                  peerName: model.title,
+                                                                  video: video)
+                                            }
+                                        }
+                                    },
                                     onMentionClick: { mention in
                                         if mention.isAll {
                                             env.toast = "你 @ 了所有人"
