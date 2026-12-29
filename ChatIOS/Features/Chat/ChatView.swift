@@ -90,7 +90,6 @@ struct ChatView: View {
         .task {
             model.bind(env)
             await model.loadIfNeeded()
-            await model.markRead()
         }
         .onChange(of: events.incomingMessages) { messages in
             for message in messages { model.applyIncoming(message) }

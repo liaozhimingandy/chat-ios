@@ -12,6 +12,8 @@ final class ConversationsViewModel: ObservableObject {
     private var backend: AIMBackend { env?.auth.backend ?? SDKAvailability.makeBackend() }
     private var friends: [String: Friend] = [:]
     private var groups: [String: GroupInfo] = [:]
+    private var loadGeneration = 0
+    private var reloadTask: Task<Void, Never>?
 
     init() {}
 
@@ -31,29 +33,66 @@ final class ConversationsViewModel: ObservableObject {
 
     func load() async {
         guard let env, env.auth.phase == .signedIn else { return }
+        loadGeneration += 1
+        let generation = loadGeneration
         if items.isEmpty { isLoading = true }
-        defer { isLoading = false }
         do {
-            async let conversationsTask = backend.conversations()
-            async let friendsTask = backend.friends()
-            async let groupsTask = backend.groups()
-            let (raw, friendList, groupList) = try await (conversationsTask, friendsTask, groupsTask)
-            friends = Dictionary(uniqueKeysWithValues: friendList.map { ($0.friendUserID, $0) })
-            groups = Dictionary(uniqueKeysWithValues: groupList.map { ($0.groupID, $0) })
-            items = raw.compactMap(map(conversation:))
+            // 第 1 阶段：先只取本机会话列表并立即渲染，不等好友/群资料 RPC。
+            let raw = try await backend.conversations()
+            guard generation == loadGeneration else { return }
+            let mapped = raw.compactMap(map(conversation:))
                 .sorted { lhs, rhs in
                     if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
                     if lhs.previewTime != rhs.previewTime { return lhs.previewTime > rhs.previewTime }
                     return lhs.title.localizedCompare(rhs.title) == .orderedAscending
                 }
+            items = mapped
+            isLoading = false
             errorMessage = nil
+
+            // 第 2 阶段：好友/群资料异步补齐，只重算标题/头像，不阻塞首屏操作。
+            async let friendsResult: [Friend]? = try? backend.friends()
+            async let groupsResult: [GroupInfo]? = try? backend.groups()
+            let (friendList, groupList) = await (friendsResult, groupsResult)
+            guard generation == loadGeneration else { return }
+            var profilesChanged = false
+            if let friendList {
+                friends = Dictionary(uniqueKeysWithValues: friendList.map { ($0.friendUserID, $0) })
+                profilesChanged = true
+            }
+            if let groupList {
+                groups = Dictionary(uniqueKeysWithValues: groupList.map { ($0.groupID, $0) })
+                profilesChanged = true
+            }
+            if profilesChanged {
+                // 重新用新资料计算标题/头像；沿用当前 items 的本地未读等状态。
+                let refreshed = raw.compactMap(map(conversation:))
+                    .sorted { lhs, rhs in
+                        if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
+                        if lhs.previewTime != rhs.previewTime { return lhs.previewTime > rhs.previewTime }
+                        return lhs.title.localizedCompare(rhs.title) == .orderedAscending
+                    }
+                if !refreshed.isEmpty || items.isEmpty { items = refreshed }
+            }
             await env.refreshBadges()
         } catch {
+            guard generation == loadGeneration else { return }
+            isLoading = false
             let aim = error.asAimError
-            errorMessage = aim.displayMessage
+            if items.isEmpty { errorMessage = aim.displayMessage }
             if aim.isAuthFailure {
                 env.auth.handleAuthFailure("登录状态已失效，请重新登录")
             }
+        }
+    }
+
+    /// 事件触发的刷新合并/防抖：同步期间高频到达的 conversation/session 事件不应反复整表请求。
+    func scheduleReload() {
+        reloadTask?.cancel()
+        reloadTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 220_000_000)
+            guard !Task.isCancelled else { return }
+            await self?.load()
         }
     }
 

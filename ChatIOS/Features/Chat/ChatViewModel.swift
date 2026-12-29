@@ -103,27 +103,30 @@ final class ChatViewModel: ObservableObject {
 
     func reload() async {
         isLoadingInitial = true
-        defer { isLoadingInitial = false }
         errorMessage = nil
         do {
             let page = try await backend.history(conversationID: target.conversationID, startClientMsgID: "", count: 40)
             messages = page.messages.sorted { $0.sendTime < $1.sendTime }
             oldestCursor = messages.first?.clientMsgID ?? ""
             isAtEnd = page.isEnd || page.messages.isEmpty
-            var reminderType = 0
+            // 历史首页一到就结束首屏 loading，输入框立即可用；群资料/已读/@ 定位改为后台补全。
+            isLoadingInitial = false
             if target.isGroup {
-                await loadGroupInfo()
-                if let raw = try? await backend.conversations(),
-                   let conversation = raw.first(where: { $0.conversationID == target.conversationID }) {
-                    reminderType = conversation.groupAtType
+                let reminderType = (try? await backend.conversations())?
+                    .first(where: { $0.conversationID == target.conversationID })?.groupAtType ?? 0
+                Task { [weak self] in
+                    guard let self else { return }
+                    await self.loadGroupInfo()
+                    if reminderType == 1 || reminderType == 2 || reminderType == 3 {
+                        await self.locateMentionReminder()
+                    }
                 }
             }
-            await markRead()
-            await loadPeerNamesIfNeeded()
-            if reminderType == 1 || reminderType == 2 || reminderType == 3 {
-                await locateMentionReminder()
-            }
+            // 已读与对方昵称异步补齐，不阻塞消息展示或输入操作。
+            Task { [weak self] in await self?.markRead() }
+            Task { [weak self] in await self?.loadPeerNamesIfNeeded() }
         } catch {
+            isLoadingInitial = false
             let aim = error.asAimError
             errorMessage = aim.displayMessage
             if aim.isAuthFailure { env?.auth.handleAuthFailure("登录状态已失效，请重新登录") }

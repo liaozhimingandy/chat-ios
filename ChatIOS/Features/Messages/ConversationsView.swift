@@ -39,10 +39,10 @@ struct ConversationsView: View {
             }
             .refreshable { await model.load() }
             .onChange(of: events.conversationRevision) { _ in
-                Task { await model.load() }
+                model.scheduleReload()
             }
             .onChange(of: events.sessionRevision) { _ in
-                Task { await model.load() }
+                model.scheduleReload()
             }
     }
 
