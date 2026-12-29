@@ -35,6 +35,11 @@ struct ChatView: View {
         _model = StateObject(wrappedValue: ChatViewModel(target: target))
     }
 
+    /// 官方系统通知账号（对标微信团队）：按官方账号展示，不参与普通好友通话与联系人操作。
+    private var isOfficialTeamPeer: Bool {
+        !model.target.isGroup && model.target.peerID == "u_aim_team"
+    }
+
     var body: some View {
         VStack(spacing: 0) {
             messageList
@@ -58,11 +63,13 @@ struct ChatView: View {
         .toolbar {
             ToolbarItem(placement: .principal) {
                 VStack(spacing: 1) {
-                    Text(model.target.isGroup ? model.title : model.peerDisplayName())
+                    Text(isOfficialTeamPeer ? "AIM 团队" : (model.target.isGroup ? model.title : model.peerDisplayName()))
                         .font(.headline)
                         .lineLimit(1)
-                    if !model.subtitle.isEmpty {
-                        Text(model.subtitle).font(.caption2).foregroundStyle(.secondary)
+                    if isOfficialTeamPeer || !model.subtitle.isEmpty {
+                        Text(isOfficialTeamPeer ? "AIM 官方系统通知账号" : model.subtitle)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }
@@ -545,7 +552,7 @@ struct ChatView: View {
                                                video: true)
                     }
                 } label: { Label("发起群视频通话", systemImage: "video.badge.waveform") }
-            } else {
+            } else if !isOfficialTeamPeer {
                 Button {
                     Task { await calls.start(peerID: model.target.peerID, peerName: model.title, video: false) }
                 } label: { Label("语音通话", systemImage: "phone") }
