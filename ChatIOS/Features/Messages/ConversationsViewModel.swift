@@ -35,11 +35,12 @@ final class ConversationsViewModel: ObservableObject {
         guard let env, env.auth.phase == .signedIn else { return }
         loadGeneration += 1
         let generation = loadGeneration
+        let uid = me
         if items.isEmpty { isLoading = true }
         do {
             // 第 1 阶段：先只取本机会话列表并立即渲染，不等好友/群资料 RPC。
             let raw = try await backend.conversations()
-            guard generation == loadGeneration else { return }
+            guard generation == loadGeneration, me == uid else { return }
             let mapped = raw.compactMap(map(conversation:))
                 .sorted { lhs, rhs in
                     if lhs.isPinned != rhs.isPinned { return lhs.isPinned }
@@ -54,7 +55,7 @@ final class ConversationsViewModel: ObservableObject {
             async let friendsResult: [Friend]? = try? backend.friends()
             async let groupsResult: [GroupInfo]? = try? backend.groups()
             let (friendList, groupList) = await (friendsResult, groupsResult)
-            guard generation == loadGeneration else { return }
+            guard generation == loadGeneration, me == uid else { return }
             var profilesChanged = false
             if let friendList {
                 friends = Dictionary(uniqueKeysWithValues: friendList.map { ($0.friendUserID, $0) })
@@ -76,7 +77,7 @@ final class ConversationsViewModel: ObservableObject {
             }
             await env.refreshBadges()
         } catch {
-            guard generation == loadGeneration else { return }
+            guard generation == loadGeneration, me == uid else { return }
             isLoading = false
             let aim = error.asAimError
             if items.isEmpty { errorMessage = aim.displayMessage }

@@ -50,6 +50,10 @@ final class ChatViewModel: ObservableObject {
     private weak var env: AppEnvironment?
     private var oldestCursor = ""
     private var didLoadOnce = false
+    /// 首屏/重试/重登每次加载递增；旧请求与后台补全在挂起点之后必须校验代次与账号。
+    private var loadGeneration = 0
+    private var markReadInFlight = false
+    private var markReadPending = false
 
     init(target: ChatTarget) {
         self.target = target
@@ -102,11 +106,24 @@ final class ChatViewModel: ObservableObject {
     }
 
     func reload() async {
+        loadGeneration += 1
+        let generation = loadGeneration
+        let uid = me
         isLoadingInitial = true
         errorMessage = nil
         do {
             let page = try await backend.history(conversationID: target.conversationID, startClientMsgID: "", count: 40)
-            messages = page.messages.sorted { $0.sendTime < $1.sendTime }
+            guard isCurrentLoad(generation, uid) else { return }
+            // 历史请求在途时可能已有实时消息到达或收到撤回：合并而不是整表覆盖，
+            // 已撤回的本地消息也不能被服务端迟到返回的旧快照“复活”。
+            let existingByID = Dictionary(messages.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let serverIDs = Set(page.messages.map(\.id))
+            var merged = page.messages.map { server -> ChatMessage in
+                if let old = existingByID[server.id], old.isRevoked, !server.isRevoked { return old }
+                return server
+            }
+            merged.append(contentsOf: messages.filter { !serverIDs.contains($0.id) })
+            messages = merged.sorted { $0.sendTime < $1.sendTime }
             oldestCursor = messages.first?.clientMsgID ?? ""
             isAtEnd = page.isEnd || page.messages.isEmpty
             // 历史首页一到就结束首屏 loading，输入框立即可用；群资料/已读/@ 定位改为后台补全。
@@ -114,18 +131,27 @@ final class ChatViewModel: ObservableObject {
             if target.isGroup {
                 let reminderType = (try? await backend.conversations())?
                     .first(where: { $0.conversationID == target.conversationID })?.groupAtType ?? 0
+                guard isCurrentLoad(generation, uid) else { return }
                 Task { [weak self] in
-                    guard let self else { return }
-                    await self.loadGroupInfo()
+                    guard let self, self.isCurrentLoad(generation, uid) else { return }
+                    await self.loadGroupInfo(generation: generation, uid: uid)
+                    guard self.isCurrentLoad(generation, uid) else { return }
                     if reminderType == 1 || reminderType == 2 || reminderType == 3 {
-                        await self.locateMentionReminder()
+                        await self.locateMentionReminder(generation: generation, uid: uid)
                     }
                 }
             }
             // 已读与对方昵称异步补齐，不阻塞消息展示或输入操作。
-            Task { [weak self] in await self?.markRead() }
-            Task { [weak self] in await self?.loadPeerNamesIfNeeded() }
+            Task { [weak self] in
+                guard let self, self.isCurrentLoad(generation, uid) else { return }
+                await self.markRead()
+            }
+            Task { [weak self] in
+                guard let self, self.isCurrentLoad(generation, uid) else { return }
+                await self.loadPeerNamesIfNeeded(generation: generation, uid: uid)
+            }
         } catch {
+            guard isCurrentLoad(generation, uid) else { return }
             isLoadingInitial = false
             let aim = error.asAimError
             errorMessage = aim.displayMessage
@@ -133,37 +159,51 @@ final class ChatViewModel: ObservableObject {
         }
     }
 
+    private func isCurrentLoad(_ generation: Int, _ uid: String) -> Bool {
+        generation == loadGeneration && me == uid
+    }
+
     func loadOlder() async {
         guard !isAtEnd, !isLoadingOlder, !oldestCursor.isEmpty else { return }
+        let generation = loadGeneration
+        let uid = me
+        let cursor = oldestCursor
         isLoadingOlder = true
         defer { isLoadingOlder = false }
         do {
             let page = try await backend.history(conversationID: target.conversationID,
-                                                 startClientMsgID: oldestCursor, count: 30)
+                                                 startClientMsgID: cursor, count: 30)
+            // 快速切换/重载后旧分页结果不能写入新会话或覆盖新游标。
+            guard isCurrentLoad(generation, uid), oldestCursor == cursor || cursor.isEmpty else { return }
             let existing = Set(messages.map { $0.id })
             let older = page.messages.filter { !existing.contains($0.id) }.sorted { $0.sendTime < $1.sendTime }
             messages.insert(contentsOf: older, at: 0)
-            oldestCursor = messages.first?.clientMsgID ?? oldestCursor
+            oldestCursor = messages.first?.clientMsgID ?? cursor
             isAtEnd = page.isEnd || older.isEmpty
         } catch {
+            guard isCurrentLoad(generation, uid) else { return }
             errorMessage = error.asAimError.displayMessage
         }
     }
 
-    private func loadGroupInfo() async {
+    private func loadGroupInfo(generation: Int, uid: String) async {
         do {
             let infos = try await backend.groupsInfo(ids: [target.groupID])
+            guard isCurrentLoad(generation, uid) else { return }
             groupInfo = infos.first
-            members = try await backend.groupMembers(groupID: target.groupID)
+            let loadedMembers = try await backend.groupMembers(groupID: target.groupID)
+            guard isCurrentLoad(generation, uid) else { return }
+            members = loadedMembers
         } catch {
             // 群资料失败不影响聊天主流程，标题回退到会话标题。
         }
     }
 
-    private func loadPeerNamesIfNeeded() async {
+    private func loadPeerNamesIfNeeded(generation: Int, uid: String) async {
         guard !target.isGroup, !target.peerID.isEmpty else { return }
         peerName = target.title
         if let users = try? await backend.usersInfo(ids: [target.peerID]), let user = users.first {
+            guard isCurrentLoad(generation, uid) else { return }
             peerName = user.displayName
         }
     }
@@ -171,22 +211,24 @@ final class ChatViewModel: ObservableObject {
     // MARK: - 群聊 @ 提及
 
     /// 进入群聊时若会话带有 groupAtType（有人@我 / @所有人），定位到最后一条命中自己的 atText。
-    private func locateMentionReminder() async {
+    private func locateMentionReminder(generation: Int, uid: String) async {
         func matched(_ list: [ChatMessage]) -> ChatMessage? {
             list.last { message in
-                message.contentType == ContentTypes.atText && message.body.mentions(userID: me)
+                message.contentType == ContentTypes.atText && message.body.mentions(userID: uid)
             }
         }
         var targetMessage = matched(messages)
         var pages = 0
         while targetMessage == nil, !isAtEnd, pages < 5 {
+            guard isCurrentLoad(generation, uid) else { return }
             let firstID = messages.first?.id
             await loadOlder()
+            guard isCurrentLoad(generation, uid) else { return }
             if messages.first?.id == firstID { break }
             targetMessage = matched(messages)
             pages += 1
         }
-        guard let message = targetMessage else { return }
+        guard isCurrentLoad(generation, uid), let message = targetMessage else { return }
         highlightID = message.id
         env?.toast = "已定位到 @ 你的消息"
         let focusID = message.id
@@ -994,8 +1036,20 @@ final class ChatViewModel: ObservableObject {
     }
 
     func markRead() async {
-        try? await backend.markConversationRead(conversationID: target.conversationID)
-        await env?.refreshBadges()
+        guard !markReadInFlight else {
+            markReadPending = true
+            return
+        }
+        let conversationID = target.conversationID
+        let uid = me
+        markReadInFlight = true
+        repeat {
+            markReadPending = false
+            try? await backend.markConversationRead(conversationID: conversationID)
+            guard me == uid else { break }
+            await env?.refreshBadges()
+        } while markReadPending && me == uid
+        markReadInFlight = false
     }
 
     func saveDraft() async {
